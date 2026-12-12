@@ -1,5 +1,6 @@
 import type { MiamiBlockout } from './blockout';
 import { tileAt, tileKey } from './grid';
+import { miamiBaseY, MIAMI_GROUND_FIELD, type MiamiGroundField } from './ground';
 import { blockoutPrisms, polyFracture, type PolyFracture, type PolyPrism } from './poly-fracture';
 
 /**
@@ -20,6 +21,8 @@ export interface PolySource {
   readonly destructible: Uint8Array;
   /** Each building's box in plan over all its prisms, world metres: x0, z0, x1, z1 (four a building). */
   readonly bounds: Float64Array;
+  /** Each building's base (game y): Miami's ground under it (ground.ts miamiBaseY; the datum without height data). */
+  readonly base: Float32Array;
   /** Each building's roof top (m above its base): its tallest prism's. */
   readonly top: Float32Array;
   /**
@@ -36,12 +39,17 @@ export interface PolySource {
   fracture(b: number, firstId: number): PolyFracture;
 }
 
-const SOURCES = new WeakMap<MiamiBlockout, PolySource>();
+const SOURCES = new WeakMap<MiamiBlockout, Map<MiamiGroundField | null, PolySource>>();
 
-/** The blockout's polygon source (made once a decode). */
-export function polySource(d: MiamiBlockout): PolySource {
-  let s = SOURCES.get(d);
-  if (!s) SOURCES.set(d, (s = makeSource(d)));
+/**
+ * The blockout's polygon source (made once a decode and ground field). `field`: Miami's ground heights (ground.ts;
+ * groundFieldOf the layout's lands), which the buildings stand on, as their colliders do (BlockoutColliders).
+ */
+export function polySource(d: MiamiBlockout, field: MiamiGroundField | null = MIAMI_GROUND_FIELD): PolySource {
+  let by = SOURCES.get(d);
+  if (!by) SOURCES.set(d, (by = new Map()));
+  let s = by.get(field);
+  if (!s) by.set(field, (s = makeSource(d, field)));
   return s;
 }
 
@@ -59,21 +67,26 @@ export function primeSource(x = 0, z = 0): PolySource {
   const turn = (ring: readonly (readonly [number, number])[], yaw: number, ox: number, oz: number): number[] => ring.flatMap(([u, v]) => [x + ox + u * Math.cos(yaw) - v * Math.sin(yaw), z + oz + u * Math.sin(yaw) + v * Math.cos(yaw)]);
   const block = turn([[-12, -8], [12, -8], [12, 3], [7, 8], [-12, 8]], Math.PI / 6, 0, 0);
   const tower = turn([[-9, -9], [9, -9], [9, 9], [-9, 9]], 0.2, 34, 0);
-  return makeSource({
-    ids: ['prime-block', 'prime-tower'],
-    destructible: Uint8Array.of(1, 1),
-    buildingPrism: Uint32Array.of(0, 1, 2),
-    prismBottom: Float32Array.of(0, 0),
-    prismTop: Float32Array.of(13, 60),
-    prismRing: Uint32Array.of(0, 1, 2),
-    ringStart: Uint32Array.of(0, block.length / 2, (block.length + tower.length) / 2),
-    xz: Float64Array.from([...block, ...tower]),
-  });
+  // (No ground field: they stand at the datum.)
+  return makeSource(
+    {
+      ids: ['prime-block', 'prime-tower'],
+      destructible: Uint8Array.of(1, 1),
+      buildingPrism: Uint32Array.of(0, 1, 2),
+      prismBottom: Float32Array.of(0, 0),
+      prismTop: Float32Array.of(13, 60),
+      prismRing: Uint32Array.of(0, 1, 2),
+      ringStart: Uint32Array.of(0, block.length / 2, (block.length + tower.length) / 2),
+      xz: Float64Array.from([...block, ...tower]),
+    },
+    null,
+  );
 }
 
-function makeSource(d: SourceData): PolySource {
+function makeSource(d: SourceData, field: MiamiGroundField | null): PolySource {
   const count = d.ids.length;
   const bounds = new Float64Array(count * 4);
+  const base = new Float32Array(count);
   const top = new Float32Array(count);
   /** The buildings whose box reaches into each tile (grid.ts tileKey): a building wider than a tile is in several. */
   const tiles = new Map<number, number[]>();
@@ -92,6 +105,7 @@ function makeSource(d: SourceData): PolySource {
     }
     if (x0 > x1) x0 = x1 = z0 = z1 = 0;
     bounds.set([x0, z0, x1, z1], b * 4);
+    base[b] = miamiBaseY(d, b, field);
     top[b] = h;
     const lo = tileAt(x0, z0);
     const hi = tileAt(x1, z1);
@@ -183,11 +197,12 @@ function makeSource(d: SourceData): PolySource {
     ids: d.ids,
     destructible: d.destructible,
     bounds,
+    base,
     top,
     near,
     distance: (b, x, z) => Math.sqrt(distance2(b, x, z)),
     prisms: (b) => blockoutPrisms(d, b),
-    fracture: (b, firstId) => polyFracture(blockoutPrisms(d, b), { building: d.ids[b]!, firstId }),
+    fracture: (b, firstId) => polyFracture(blockoutPrisms(d, b), { building: d.ids[b]!, firstId, baseY: base[b]! }),
   };
 }
 

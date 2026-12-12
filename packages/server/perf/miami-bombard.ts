@@ -107,10 +107,16 @@ const keepWatcher = (x: number, z: number): void => {
   if ((p.health ?? MAX_HEALTH) < MAX_HEALTH || Math.hypot(p.x - x, p.z - z) > 1) room.sim.setPlayer(watcher.id, { x, y: 0, z, vx: 0, vz: 0, yaw: p.yaw, vehicle: 0, health: MAX_HEALTH });
 };
 
+/**
+ * The room's colliders less the zone's own ground, seawalls and shared building parts, which load and free per tile as
+ * the watcher walks off and back (F4 #1572): what is left is the room's and the cut buildings' chunks, rubble and mounds.
+ */
+const colliders = (): number => room.sim.physics.colliderCount - room.sim.physics.zoneBuilt('miami') - room.sim.physics.zoneMeshCount('miami');
+
 /** One bombardment of the block and its rebuild. Returns false if the rebuild left anything behind. */
 function bombard(label: string): boolean {
   const heapBefore = heap();
-  const collidersBefore = room.sim.physics.colliderCount;
+  const collidersBefore = colliders();
   // (Two seconds for V8 to finish what that forced collection started, so its marking isn't timed as the first hits.)
   timed(2 * TICK_HZ, () => keepWatcher(stand.x, stand.z));
   let blasts = 0;
@@ -153,7 +159,7 @@ function bombard(label: string): boolean {
   const settle = stats(timed(3 * TICK_HZ, () => keepWatcher(stand.x, stand.z)));
   const heapPeak = heap();
   const tablesAfter = d.polyCounts.tables;
-  const collidersPeak = room.sim.physics.colliderCount;
+  const collidersPeak = colliders();
 
   // The watcher walks 400 m off (still in reach of Miami, so the zone stays awake): nobody is near, and the room's
   // rebuild stands every building up REBUILD_SECONDS after its last damage; the sweep frees the ones only cut.
@@ -163,7 +169,7 @@ function bombard(label: string): boolean {
   const left = d.polyCounts;
   timed(60);
   const heapAfter = heap();
-  const collidersAfter = room.sim.physics.colliderCount;
+  const collidersAfter = colliders();
   // Back to the street for the next.
   timed(30, () => keepWatcher(stand.x, stand.z));
 
@@ -173,7 +179,7 @@ function bombard(label: string): boolean {
   console.log(`    the rebuild     : ${fmt(stats(rebuilding))} (${(rebuilding.length / TICK_HZ).toFixed(0)} s of ticks)`);
   console.log(`    buildings cut ${cut.size} (first hits), ${downNow} with pieces down at the end, ${toppled.size} toppled; ${fell} chunks fell; at most ${peakTables} cut at once (${peakChunks} chunks), ${peakDamaged} damaged (the cap is ${MIAMI_POLY_CAP}), ${peakPending} colliders waiting in the hand-over`);
   console.log(`    heap: ${heapBefore.toFixed(1)} MB before, ${heapPeak.toFixed(1)} MB after the bombardment with ${tablesAfter} buildings cut (${(((heapPeak - heapBefore) * 1024) / Math.max(1, tablesAfter)).toFixed(0)} KB a building), ${heapAfter.toFixed(1)} MB after the rebuild`);
-  console.log(`    colliders: ${collidersBefore} before, ${collidersPeak} after the bombardment, ${collidersAfter} after the rebuild; left cut: ${left.tables} tables, ${left.chunks} chunks, ${left.deferred} kept aside; zone ${room.miami.active ? 'awake' : 'ASLEEP'}`);
+  console.log(`    colliders (less the zone's tiles): ${collidersBefore} before, ${collidersPeak} after the bombardment, ${collidersAfter} after the rebuild; left cut: ${left.tables} tables, ${left.chunks} chunks, ${left.deferred} kept aside; zone ${room.miami.active ? 'awake' : 'ASLEEP'}`);
   if (process.env.PERF_TRACE === '1') {
     const worst = shelling.map((ms, i) => ({ ms, i })).sort((a, b) => b.ms - a.ms).slice(0, 8);
     for (const { ms, i } of worst) {

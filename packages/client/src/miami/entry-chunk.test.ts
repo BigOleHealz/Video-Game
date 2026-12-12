@@ -15,6 +15,7 @@ const STATIC_IMPORT = /(?:^|\n)\s*(?:import|export)\s+(?!type\b)(?:[^'"\n;]*?\sf
 function resolveSpec(spec: string, from: string): string | null {
   if (spec === '@game/shared') return join(SHARED, 'index.ts');
   if (spec === '@game/shared/miami-blockout') return join(SHARED, 'world/miami/blockout-data.ts');
+  if (spec === '@game/shared/miami-blockout-physics') return join(SHARED, 'world/miami/blockout-physics.ts');
   if (spec === '@game/shared/miami-coast') return join(SHARED, 'world/miami/coast-data.ts');
   if (!spec.startsWith('.')) return null;
   const base = resolve(dirname(from), spec);

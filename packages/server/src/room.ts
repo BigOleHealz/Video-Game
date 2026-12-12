@@ -1,7 +1,8 @@
-import { inBay, isCoastalGun, isMiamiDistrict, MIAMI_ZONE_REACH, miamiDistance, POLY_INDEX, provideMiamiCoast, resolvePlace, startSwimming, SWIM_REST_Y } from '@game/shared';
+import { inBay, isCoastalGun, isMiamiDistrict, MIAMI_SEA, MIAMI_ZONE_REACH, miamiDistance, POLY_INDEX, provideMiamiCoast, resolvePlace, startSwimming, SWIM_REST_Y } from '@game/shared';
 import { COAST_PIECES } from '@game/shared/miami-coast';
 import { supercarSpots } from '@game/shared';
 import { MiamiZone } from './miami-zone';
+import type { MiamiTables } from './miami-tables';
 import { Districts } from './districts';
 import { ShopClerks } from './shop-clerks';
 import {
@@ -371,7 +372,7 @@ export class Room {
   /** A screenshot server's one fire (FIRE_AT), at a tick. */
   private fireAt: { x: number; y: number; z: number; tick: number } | null;
 
-  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean | 'gators'; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; startingGear?: readonly GearItem[]; truck?: boolean; truckFirstSeconds?: number; truckOpen?: boolean; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; toppleAt?: { building: string; dir: 0 | 1 | 2 | 3; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean; smuggling?: boolean; smuggleAt?: { x: number; z: number; tick: number }; warships?: number; shipHits?: { count: number; tick: number }; miamiLingerSeconds?: number; districtLingerSeconds?: number; miamiDestruction?: boolean; miamiPolyCap?: number } = {}) {
+  constructor(layout: BlockLayout = CITY_WITH_BASE, options: { traffic?: number; peds?: number; seed?: number; police?: boolean; policeOn?: boolean; cruisers?: boolean; startingCash?: number; startingHeat?: number; marine?: boolean | 'gators'; dogs?: number; dogAt?: { x: number; z: number; yaw: number }; wallet?: Wallet; casino?: CasinoOptions; spawn?: { x: number; z: number; yaw: number; y?: number }; carAt?: { x: number; z: number; yaw: number; model?: number; driver?: number; police?: boolean }; pedAt?: { x: number; z: number; yaw: number }; armory?: Armory; zombieStartPoints?: number; startingGear?: readonly GearItem[]; truck?: boolean; truckFirstSeconds?: number; truckOpen?: boolean; drawbridges?: boolean; mode?: GameMode; day?: DayClock; rebuildAfter?: number; blastAt?: { x: number; y: number; z: number; tick: number }; toppleAt?: { building: string; dir: 0 | 1 | 2 | 3; tick: number }; fireAt?: { x: number; y: number; z: number; tick: number }; glassAt?: { x: number; y: number; z: number; r: number }; k9s?: boolean; smuggling?: boolean; smuggleAt?: { x: number; z: number; tick: number }; warships?: number; shipHits?: { count: number; tick: number }; miamiLingerSeconds?: number; districtLingerSeconds?: number; miamiDestruction?: boolean; miamiPolyCap?: number; miamiTables?: MiamiTables | null } = {}) {
     this.day = options.day ?? { length: DAY_LENGTH_S, start: DEFAULT_START_HOUR };
     // Real Miami's coast rings (25 KB, kept out of the client's first download: world/miami/lands.ts). The server holds
     // them from its first room on, before anything works out a ground, wall or distance from them. Idempotent.
@@ -390,7 +391,7 @@ export class Room {
       for (const p of this.players.values()) p.chunksSent = remap(p.chunksSent);
       this.buildingFire.restore(building.index);
     }, options.rebuildAfter, options.miamiPolyCap);
-    this.miami = new MiamiZone(this.sim, this.rebuilds, { ...(options.miamiLingerSeconds === undefined ? {} : { lingerSeconds: options.miamiLingerSeconds }), ...(options.districtLingerSeconds === undefined ? {} : { districtLingerSeconds: options.districtLingerSeconds }) });
+    this.miami = new MiamiZone(this.sim, this.rebuilds, { ...(options.miamiLingerSeconds === undefined ? {} : { lingerSeconds: options.miamiLingerSeconds }), ...(options.districtLingerSeconds === undefined ? {} : { districtLingerSeconds: options.districtLingerSeconds }), tables: options.miamiTables ?? null });
     // Real Miami's kit districts are the zone's (miami.districts); a lazy district of any other name is the room's.
     this.districts = new Districts(this.sim, (name, force) => this.rebuilds.restoreDistrict(name, force), { only: (d) => !isMiamiDistrict(d.name), ...(options.districtLingerSeconds === undefined ? {} : { lingerSeconds: options.districtLingerSeconds }) });
     this.sim.spawnVehicles();
@@ -1059,6 +1060,12 @@ export class Room {
   }
 
   /** Where the room's players are (on foot, swimming or at the wheel: the player's own position follows a vehicle). */
+  /** Every vehicle in Miami's sea (parked, left, or driven): its zone keeps the tiles round them (miami-zone.ts). */
+  private *zoneHolders(): Generator<{ x: number; z: number }> {
+    const b = MIAMI_SEA;
+    for (const v of this.sim.vehicles.values()) if (v.x >= b.west && v.x <= b.east && v.z >= b.north && v.z <= b.south) yield v;
+  }
+
   private *zoneWatchers(): Generator<{ x: number; z: number }> {
     for (const id of this.players.keys()) {
       const p = this.sim.players.get(id);
@@ -1105,7 +1112,7 @@ export class Room {
   step(): void {
     this.tick++;
     // Real Miami's colliders (and later its streets and people) exist only while a player is near it (miami-zone.ts).
-    this.miami.update(this.zoneWatchers());
+    this.miami.update(this.zoneWatchers(), this.zoneHolders());
     this.districts.update(this.zoneWatchers());
     this.glass.now = this.tick;
     // An e2e server's scheduled blast (BLAST_AT): a rocket's worth of explosion, at nobody's hand.

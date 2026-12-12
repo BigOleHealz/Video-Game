@@ -8,7 +8,8 @@ import { Simulation } from './sim';
 import { CITY_WITH_BASE } from './world/military';
 import { MIAMI_BLOCKOUT_DATA } from './world/miami/blockout-data';
 import { decodeBlockout } from './world/miami/blockout';
-import { BlockoutColliders, blockoutColliderParts } from './world/miami/blockout-physics';
+import { BlockoutColliders, blockoutColliderParts, type ZoneMeshHost } from './world/miami/blockout-physics';
+import { MIAMI_TILE_SLACK } from './world/miami/residency';
 import { polySource } from './world/miami/poly-source';
 
 /**
@@ -460,6 +461,147 @@ describe("the shared collider parts' exclusion set", () => {
     expect(physics.removeZoneMesh('miami', part.key)).toBe(false);
     expect(physics.colliderCount).toBe(count - 1);
     expect(solid()).toBe(false);
+  }, 120_000);
+});
+
+describe("the exclusion set under per-tile residency (F4 #1572)", () => {
+  const REACH = 300;
+  const FREE = REACH + MIAMI_TILE_SLACK;
+
+  it('leaves residency to decide which parts are in: a tile that is out gets nothing from exclude or include, and comes back without the excluded', () => {
+    const physics = new PhysicsWorld(CITY_WITH_BASE);
+    physics.buildZone('miami');
+    const colliders = new BlockoutColliders(d);
+    const b = at(TURNED);
+    const mid = middle(b);
+    const parts = blockoutColliderParts(d).filter((p) => p.buildings.includes(b));
+    const tile = parts[0]!.tile;
+    const roofY = source.top[b]!;
+    /** Whether the building's prism is solid: a ray down onto its middle meets its roof. */
+    const solid = (): boolean => {
+      const hit = physics.raycast(mid.x, roofY + 5, mid.z, 0, -1, 0, roofY + 4);
+      return !!hit && Math.abs(hit.t - 5) < 0.05;
+    };
+    const partsIn = (): number => parts.filter((p) => physics.hasZoneMesh('miami', p.key)).length;
+    // Someone in South Beach, kilometres from the building in Brickell: its tile is not loaded.
+    const far = [middle(at(DIAGONAL))];
+    expect(Math.hypot(far[0]!.x - mid.x, far[0]!.z - mid.z)).toBeGreaterThan(2 * FREE);
+    colliders.build(physics, far, Infinity, 0, REACH);
+    expect(colliders.done(physics)).toBe(true);
+    const elsewhere = physics.zoneMeshCount('miami');
+    expect(elsewhere).toBeGreaterThan(0);
+    expect(colliders.tileLoaded(tile)).toBe(false);
+
+    // Excluded and included while its tile is out: the set changes, no mesh is made.
+    expect(colliders.exclude(physics, b)).toBe(true);
+    expect(colliders.excluded(b)).toBe(true);
+    expect(physics.zoneMeshCount('miami')).toBe(elsewhere);
+    expect(colliders.include(physics, b)).toBe(true);
+    expect(physics.zoneMeshCount('miami')).toBe(elsewhere);
+    expect(colliders.tileLoaded(tile)).toBe(false);
+    expect(partsIn()).toBe(0);
+
+    // Excluded, then its tile loads: its parts are made without it.
+    colliders.exclude(physics, b);
+    colliders.build(physics, [...far, mid], Infinity, 0, REACH);
+    expect(colliders.tileLoaded(tile)).toBe(true);
+    expect(colliders.done(physics)).toBe(true);
+    const both = physics.zoneMeshCount('miami');
+    expect(both).toBeGreaterThan(elsewhere);
+    expect(solid()).toBe(false);
+
+    // The tile freed (everyone near it left): its parts go, the building stays excluded.
+    expect(colliders.trim(physics, far, FREE)).toBeGreaterThan(0);
+    expect(colliders.tileLoaded(tile)).toBe(false);
+    expect(partsIn()).toBe(0);
+    expect(physics.zoneMeshCount('miami')).toBe(elsewhere);
+    expect(colliders.excluded(b)).toBe(true);
+    expect(colliders.excludedCount).toBe(1);
+    // ... and made again when the tile loads again, still without it.
+    colliders.build(physics, [...far, mid], Infinity, 0, REACH);
+    expect(physics.zoneMeshCount('miami')).toBe(both);
+    expect(solid()).toBe(false);
+    // Included while its tile is in: solid at once.
+    colliders.include(physics, b);
+    expect(physics.zoneMeshCount('miami')).toBe(both);
+    expect(solid()).toBe(true);
+
+    // Included while its tile is out: nothing until the tile loads, then it is in its part.
+    colliders.exclude(physics, b);
+    colliders.trim(physics, far, FREE);
+    colliders.include(physics, b);
+    expect(partsIn()).toBe(0);
+    expect(colliders.tileLoaded(tile)).toBe(false);
+    colliders.build(physics, [...far, mid], Infinity, 0, REACH);
+    expect(solid()).toBe(true);
+
+    // Its tile loaded but its parts still waiting their turn (no budget): neither makes one out of turn.
+    colliders.trim(physics, far, FREE);
+    colliders.build(physics, [...far, mid], 0, 0, REACH);
+    expect(colliders.tileLoaded(tile)).toBe(true);
+    expect(colliders.done(physics)).toBe(false);
+    colliders.exclude(physics, b);
+    expect(partsIn()).toBe(0);
+    colliders.include(physics, b);
+    expect(partsIn()).toBe(0);
+    colliders.exclude(physics, b);
+    colliders.build(physics, [...far, mid], Infinity, 0, REACH);
+    expect(colliders.done(physics)).toBe(true);
+    expect(physics.zoneMeshCount('miami')).toBe(both);
+    expect(solid()).toBe(false);
+
+    // The zone freed and opened again: the tiles start over, the set is as it was.
+    physics.freeZone('miami');
+    expect(colliders.include(physics, b)).toBe(true);
+    expect(colliders.exclude(physics, b)).toBe(true);
+    expect(physics.zoneMeshCount('miami')).toBe(0);
+    physics.buildZone('miami');
+    expect(colliders.tileLoaded(tile)).toBe(false);
+    colliders.build(physics, [mid], Infinity, 0, REACH);
+    expect(colliders.tileLoaded(tile)).toBe(true);
+    expect(solid()).toBe(false);
+    colliders.include(physics, b);
+    expect(solid()).toBe(true);
+    expect(colliders.excludedCount).toBe(0);
+  }, 120_000);
+
+  it('takes a building split over several parts out of every one of them, whenever it is excluded', () => {
+    // (A host that keeps each mesh's size by key, in place of the physics world.)
+    const host = (): ZoneMeshHost & { meshes: Map<number, number> } => {
+      const meshes = new Map<number, number>();
+      return { meshes, zoneOpen: () => true, zoneEpoch: () => 1, addZoneMesh: (_zone, m) => !meshes.has(m.key) && !!meshes.set(m.key, m.indices.length), removeZoneMesh: (_zone, key) => meshes.delete(key), hasZoneMesh: (_zone, key) => meshes.has(key), zoneMeshCount: () => meshes.size };
+    };
+    const all = blockoutColliderParts(d);
+    const split = new Map<number, number>();
+    for (const p of all) for (const o of p.buildings) split.set(o, (split.get(o) ?? 0) + 1);
+    const b = [...split].find(([o, n]) => n > 2 && d.destructible[o])![0];
+    const parts = all.filter((p) => p.buildings.includes(b));
+    expect(parts.length).toBeGreaterThan(2);
+
+    const whole = host();
+    new BlockoutColliders(d).build(whole, [], Infinity);
+    expect(whole.meshes.size).toBe(all.length);
+    // Excluded once everything is in.
+    const after = host();
+    const late = new BlockoutColliders(d);
+    late.build(after, [], Infinity);
+    expect(late.exclude(after, b)).toBe(true);
+    // Excluded before anything is.
+    const before = host();
+    const early = new BlockoutColliders(d);
+    expect(early.exclude(before, b)).toBe(true);
+    early.build(before, [], Infinity);
+    expect(early.done(before)).toBe(true);
+    expect([...after.meshes].sort((p, q) => p[0] - q[0])).toEqual([...before.meshes].sort((p, q) => p[0] - q[0]));
+    for (const p of parts) {
+      // A part that held only this building has no mesh; any other is smaller by its prisms.
+      if (p.buildings.length === 1) expect(after.meshes.has(p.key)).toBe(false);
+      else expect(after.meshes.get(p.key)!).toBeLessThan(whole.meshes.get(p.key)!);
+    }
+    for (const p of all) if (!parts.includes(p)) expect(after.meshes.get(p.key)).toBe(whole.meshes.get(p.key));
+    // Back in: every mesh as it was.
+    expect(late.include(after, b)).toBe(true);
+    expect([...after.meshes].sort((p, q) => p[0] - q[0])).toEqual([...whole.meshes].sort((p, q) => p[0] - q[0]));
   }, 120_000);
 });
 

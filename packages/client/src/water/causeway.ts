@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bentPositions as sharedBents, bridgeFootprints, bridgeOn as sharedBridgeOn, BRIDGE_PARAPET, CAUSEWAY as CAUSEWAY_LAND, DECK_DEPTH, deckAt, deckStations, frameTurn, gateLines, LANTERN_BRIDGE, LEAF_LENGTH, LeafPhase, PARAPET_HEIGHT, ROAD_WIDTH, type Bridge, type BridgeState, type Land } from '@game/shared';
 import { metreUvs } from '../block-view';
 import type { LandRect } from './shore';
+import { SHADOW_ONLY_LAYER, shadowProxy } from '../shadow-casters';
 
 /**
  * The causeway's structure under and beside the deck that the street view draws: the shared
@@ -124,6 +125,12 @@ function withAll(g: THREE.BufferGeometry): THREE.BufferGeometry {
 }
 
 /** The leaf's material groups, in order: the street's sidewalk paving, its asphalt, concrete parapets, and steel and paint. */
+/** A non-indexed geometry's positions as a caster part (shadow-casters.ts) with a plain running index. */
+function unindexed(g: THREE.BufferGeometry): { position: Float32Array; index: number[] } {
+  const position = g.getAttribute('position').array as Float32Array;
+  return { position, index: Array.from({ length: position.length / 3 }, (_, i) => i) };
+}
+
 export const LEAF_GROUPS = ['sidewalk', 'asphalt', 'concrete', 'steel'] as const;
 
 /**
@@ -193,6 +200,8 @@ export class Causeway {
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly owned: THREE.Material[] = [];
   private readonly lampHeads: THREE.MeshStandardNodeMaterial;
+  /** The shadow pass's one material for the causeway's casters (they draw nothing in view). */
+  private readonly casterMaterial: THREE.MeshBasicNodeMaterial;
   /** Every bridge's two leaves (south then north, bridge by bridge), their gate arms (four a bridge) and gate lights. */
   private readonly leaves: THREE.InstancedMesh;
   private readonly arms: THREE.InstancedMesh;
@@ -225,6 +234,11 @@ export class Causeway {
     this.lampHeads = new THREE.MeshStandardNodeMaterial({ color: 0x222222, roughness: 0.4, emissive: 0xffc48a, emissiveIntensity: 0 });
     this.owned.push(this.lampHeads);
     const lookup: Record<keyof typeof parts, THREE.Material> = { ...materials, lamps: this.lampHeads };
+    // The shadow pass draws every caster with one depth material: the concrete, steel and stucco cast through one merged
+    // proxy (shadow-casters.ts), not a shadow draw each.
+    this.casterMaterial = new THREE.MeshBasicNodeMaterial();
+    this.owned.push(this.casterMaterial);
+    const casters: { position: Float32Array; index: number[] }[] = [];
     for (const [name, list] of Object.entries(parts) as [keyof typeof parts, THREE.BufferGeometry[]][]) {
       if (!list.length) continue;
       const merged = mergeGeometries(list.map((g) => (g.index ? g.toNonIndexed() : g)));
@@ -232,9 +246,16 @@ export class Causeway {
       this.geometries.push(merged);
       const mesh = new THREE.Mesh(merged, lookup[name]);
       mesh.name = `causeway-${name}`;
-      mesh.castShadow = name !== 'lamps';
+      mesh.castShadow = false;
       mesh.receiveShadow = true;
       this.group.add(mesh);
+      if (name !== 'lamps') casters.push(unindexed(merged));
+    }
+    if (casters.length) {
+      const proxy = shadowProxy(casters, this.casterMaterial);
+      proxy.name = 'causeway-shadow';
+      this.geometries.push(proxy.geometry);
+      this.group.add(proxy);
     }
 
     // The moving parts, each one instanced draw for every bridge (all the bridges share a width and deck depth).
@@ -256,9 +277,19 @@ export class Causeway {
     this.leaves.name = 'causeway-leaves';
     this.arms.name = 'causeway-gates';
     this.lights.name = 'causeway-gate-lights';
-    this.leaves.castShadow = this.leaves.receiveShadow = true;
+    this.leaves.receiveShadow = true;
     this.arms.castShadow = true;
-    for (const mesh of [this.leaves, this.arms, this.lights]) {
+    // The leaves cast through one position-only copy that shares their placements: one shadow draw, not one per material.
+    const leafCaster = new THREE.BufferGeometry();
+    leafCaster.setAttribute('position', leafGeom.getAttribute('position'));
+    if (leafGeom.index) leafCaster.setIndex(leafGeom.index);
+    this.geometries.push(leafCaster);
+    const leafShadow = new THREE.InstancedMesh(leafCaster, this.casterMaterial, bridges.length * 2);
+    leafShadow.instanceMatrix = this.leaves.instanceMatrix;
+    leafShadow.name = 'causeway-leaves-shadow';
+    leafShadow.castShadow = true;
+    leafShadow.layers.set(SHADOW_ONLY_LAYER);
+    for (const mesh of [this.leaves, this.arms, this.lights, leafShadow]) {
       mesh.frustumCulled = false;
       this.group.add(mesh);
     }

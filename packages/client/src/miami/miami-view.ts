@@ -1,12 +1,15 @@
 import * as THREE from 'three/webgpu';
 import { float, materialColor, mix, mx_noise_float, positionWorld, vec3 } from 'three/tsl';
-import { BlockoutColliders, decodeBlockout, MIAMI_BANK_BOUNDS, MIAMI_CHANNEL, MIAMI_LANDS, MIAMI_SEA, seabedY, WATER_LEVEL, type BlockLayout, type MiamiBlockout } from '@game/shared';
+import { BlockoutColliders } from '@game/shared/miami-blockout-physics';
+import { decodeBlockout, groundFieldOf, type MiamiGroundField, MIAMI_BANK_BOUNDS, MIAMI_CHANNEL, MIAMI_LANDS, MIAMI_SEA, MIAMI_VIEW_MARGIN, seabedY, WATER_LEVEL, type BlockLayout, type MiamiBlockout } from '@game/shared';
 import { shoreMaterial } from '../beach-shore';
 import { apronCells, LOW_SEA_BOX, type SkyMeshData } from '../skyline-plan';
 import { provideCoast } from './coast';
+import { miamiTestHill } from '@game/shared/miami-ground';
 import { drain, miamiGroundBuild, stepFor } from './miami-ground';
 import { MASSING_AO, MiamiBlockoutView } from './miami-blockout-view';
 import { MiamiFar } from './miami-far';
+import { MiamiTablesClient, type MiamiTableLookup } from './miami-tables';
 
 /**
  * Real Miami's client view (docs/MIAMI-ISLAND.md, MI1 and MI3): a lazy chunk, imported and built only once the camera
@@ -50,7 +53,7 @@ export interface MiamiBlockoutLoaded {
 export async function loadMiamiBlockout(): Promise<MiamiBlockoutLoaded> {
   const { MIAMI_BLOCKOUT_DATA } = await import('@game/shared/miami-blockout');
   const data = decodeBlockout(MIAMI_BLOCKOUT_DATA);
-  return { data, colliders: new BlockoutColliders(data) };
+  return { data, colliders: new BlockoutColliders(data, groundFieldOf(MIAMI_LANDS)) };
 }
 
 /**
@@ -96,11 +99,23 @@ export class MiamiView {
   private job: Generator<void, void> | null;
 
   /**
+   * Miami's data tables (#1551), fetched by manifest id and dropped with the view. The ground's tiles round the camera
+   * are held decoded; nothing draws them yet (the DEM ground goes live with #1338's runtime half).
+   */
+  readonly tables: MiamiTablesClient | null;
+
+  /**
    * `apron` (Low only): adds far sea to the skyline's (Skyline.addApron). Low's far sea stops at its reach round the
    * bay, about 4.6 km north of the bay's middle (just short of the Miami sea); in Miami, past the water's own 1.5 km round the camera, it would end in haze.
    */
-  constructor(layout: BlockLayout, materials: MiamiMaterials, apron?: (sea: SkyMeshData) => { dispose(): void }) {
+  /** The ground heights it's drawn on (world/miami/ground.ts): Miami's own, or the test hill. */
+  private readonly field: MiamiGroundField | null;
+
+  /** `testHill`: draw it on a hill this many metres high (`?groundtest`; the drawing only, the physics stay on Miami's own). */
+  constructor(layout: BlockLayout, materials: MiamiMaterials, apron?: (sea: SkyMeshData) => { dispose(): void }, testHill?: number, tables?: MiamiTableLookup) {
+    this.field = testHill === undefined ? groundFieldOf(MIAMI_LANDS) : miamiTestHill(testHill);
     this.group.name = 'miami';
+    this.tables = tables ? new MiamiTablesClient(tables) : null;
     this.kit = materials;
     // The coast's rings, if the page hasn't them yet (this chunk carries them: miami/coast.ts).
     provideCoast();
@@ -112,7 +127,7 @@ export class MiamiView {
   /** The ground, seawalls and bay bed, a step at a time: about BUILD_MS a frame (update), meshes joining as they're made. */
   private *build(layout: BlockLayout): Generator<void, void> {
     const materials = this.kit;
-    const parts = yield* miamiGroundBuild(MIAMI_LANDS, layout.lands);
+    const parts = yield* miamiGroundBuild(MIAMI_LANDS, layout.lands, this.field);
     const ground = this.own(mottled(materials.sidewalk.clone() as THREE.MeshStandardNodeMaterial));
     for (const g of parts.paving) this.mesh(g, ground, 'miami-ground');
     const beach = this.own(shoreMaterial(materials.sand));
@@ -131,10 +146,11 @@ export class MiamiView {
     return this.job !== null;
   }
 
-  /** Builds the ground, bed and far view now (tests). */
+  /** Builds the ground, bed, blockout and far view now (tests, the perf check's Miami views). */
   buildAll(): void {
     if (this.job) drain(this.job);
     this.job = null;
+    this.blockout?.buildAll();
     this.far?.buildAll();
   }
 
@@ -156,9 +172,9 @@ export class MiamiView {
       grass: this.own(layered(materials.grass.clone(), -1, -2)),
       sand: this.own(layered(shoreMaterial(materials.sand), -1, -2)),
       massing: this.own(massingMaterial()),
-    });
+    }, this.field);
     this.group.add(this.blockout.group);
-    this.far = new MiamiFar(data, MIAMI_LANDS);
+    this.far = new MiamiFar(data, MIAMI_LANDS, this.field);
     this.group.add(this.far.group);
     return this.blockout;
   }
@@ -180,9 +196,11 @@ export class MiamiView {
     if (this.job && stepFor(this.job, BUILD_MS)) this.job = null;
     const left = () => Math.max(0, BUILD_MS - (performance.now() - start));
     // Then the blockout's tiles nearest the camera, then the far view (only seen past the far plane) with what's left.
-    if (!this.job && this.blockout && left() > 0) this.blockout.update(camera.position.x, camera.position.z, left());
+    // Only the tiles out to the far plane and a margin (past it the far proxy draws Miami): F4 #1572.
+    if (!this.job && this.blockout && left() > 0) this.blockout.update(camera.position.x, camera.position.z, left(), camera.far + MIAMI_VIEW_MARGIN);
     if (!this.job && this.far && left() > 0) this.far.step(left());
     this.far?.update(camera);
+    this.tables?.update(camera.position.x, camera.position.z);
   }
 
   setNight(night: number): void {
@@ -191,6 +209,7 @@ export class MiamiView {
 
   dispose(): void {
     this.group.removeFromParent();
+    this.tables?.dispose();
     this.blockout?.dispose();
     this.blockout = null;
     this.far?.dispose();

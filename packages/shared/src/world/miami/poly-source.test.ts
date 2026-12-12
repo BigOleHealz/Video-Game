@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { MIAMI_BLOCKOUT_DATA } from './blockout-data';
 import { blockoutBuildingAt, decodeBlockout, prismRings } from './blockout';
 import { tileAt, tileKey } from './grid';
+import { MIAMI_GROUND_DATUM, MIAMI_GROUND_FIELD, miamiBaseY } from './ground';
+import { miamiTestHill } from './ground-mesh';
 import { MIAMI_HERO_IDS } from './heroes';
 import { polySource } from './poly-source';
 
@@ -132,5 +134,32 @@ describe("Miami's polygon source (F6 #1574, docs/miami/ARCHITECTURE.md section 9
     expect(first.chunks[0]!.id).toBe(1000);
     expect(first.chunks.every((c) => c.building === 'bk-w640369108')).toBe(true);
     expect(source.prisms(b).length).toBe(d.buildingPrism[b + 1]! - d.buildingPrism[b]!);
+  });
+
+  it("stands each building on Miami's ground: the datum with no field, miamiBaseY on one (F3 #1571)", () => {
+    // No field ships: every base is the datum, and a source asked for with the shipped field is the same one.
+    expect(polySource(d, MIAMI_GROUND_FIELD)).toBe(source);
+    expect(source.base.every((y) => y === MIAMI_GROUND_DATUM)).toBe(true);
+    // On the test hill (a tile of Ocean Drive raised up to 6 m): a source of its own, made once.
+    const hill = miamiTestHill(6);
+    const raised = polySource(d, hill);
+    expect(raised).not.toBe(source);
+    expect(polySource(d, hill)).toBe(raised);
+    let lifted = -1;
+    for (let b = 0; b < raised.count; b++) {
+      expect(raised.base[b]).toBeCloseTo(miamiBaseY(d, b, hill), 5);
+      if (lifted < 0 && raised.base[b]! > 1 && d.destructible[b]) lifted = b;
+    }
+    expect(lifted).toBeGreaterThanOrEqual(0);
+    // Its chunks are the flat source's, every one lifted by its base (the rules' boxes are measured from the base).
+    const flat = source.fracture(lifted, 0);
+    const up = raised.fracture(lifted, 0);
+    expect(up.chunks.length).toBe(flat.chunks.length);
+    up.chunks.forEach((c, i) => {
+      const f = flat.chunks[i]!;
+      expect(c.y).toBeCloseTo(f.y + raised.base[lifted]!, 2);
+      expect([c.x, c.z, c.hx, c.hy, c.hz]).toEqual([f.x, f.z, f.hx, f.hy, f.hz]);
+    });
+    expect(up.rule).toEqual(flat.rule);
   });
 });

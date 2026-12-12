@@ -1,6 +1,7 @@
 import type { Chunk, ChunkKind } from '../../destruction';
 import type { Storeys } from '../kit-plan';
 import { prismCap, prismRings, type MiamiBlockout } from './blockout';
+import { MIAMI_GROUND_DATUM } from './ground';
 
 /**
  * Real Miami's buildings cut into destructible chunks (docs/miami/ARCHITECTURE.md §9, F6): the polygon counterpart of
@@ -86,7 +87,7 @@ export interface PolyFractureOptions {
   /** The building's id, stamped on every chunk. */
   building: string;
   firstId: number;
-  /** The world height of the building's base (default 0): added to every chunk's y (not to `rule`). */
+  /** The world height of the building's base (ground.ts miamiBaseY; the datum by default): added to every chunk's y (not to `rule`). */
   baseY?: number;
   /** The most chunks to cut the building into (default 1000); see the size ladder. */
   maxChunks?: number;
@@ -832,7 +833,7 @@ function countOf(plans: readonly PrismPlan[]): { frame: number; panels: number }
  * - **Order:** prism by prism; in each, band by band: its walls, its floor's tiles, its partitions; the roof last.
  */
 export function polyFracture(prisms: readonly PolyPrism[], options: PolyFractureOptions): PolyFracture {
-  const baseY = options.baseY ?? 0;
+  const baseY = options.baseY ?? MIAMI_GROUND_DATUM;
   const max = options.maxChunks ?? POLY_MAX_CHUNKS;
   const raw = sane(prisms);
   const frame = frameOf(raw);

@@ -1,0 +1,91 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { WHOLE_TABLE, type MiamiTableId } from '../../../../packages/shared/src/world/miami/tables';
+import { sourcesSha256, type TableIn } from './container';
+
+/**
+ * Miami's data tables (#1551; docs/miami/ARCHITECTURE.md section 2 "Data tables", the how-to in tools/miami/README.md):
+ * one entry a table. `pnpm assets` builds each into `dist-assets/miami/<name>.<hash>.bin` (the MIAT container,
+ * shared/world/miami/tables.ts) with the manifest id `miami/<name>`; the server and the client's Miami chunk read it by
+ * that id only, lazily.
+ *
+ * To add a table: list its id in MIAMI_TABLE_IDS (tables.ts), add an entry here (its source files under the repo, a
+ * schema version, and `build`, which reads the sources and returns the container's contents), add a round-trip case to
+ * tables.test.ts, and add its sources to tools/miami/src/data-hash.ts EXTRA_SHIPPED_DATA (a test checks). Ship only
+ * what the game reads: research-only fields (notes, photo lists, source URLs, provenance) stay in assets/miami/ and
+ * docs/, so `build` names the fields it keeps (`shipped`), never the ones it drops. Coordinates go in packet-local
+ * metres, tiles in packet-local tile indices, so a whole-tile move of MIAMI_ORIGIN changes no table.
+ *
+ * Users to come (each registers here when its runtime wiring lands): the DEM ground (#1338, here), bathymetry (#1344,
+ * here), crossings (#1339), street furniture (#1340), waterfront/seawalls and the port (#1341), places and civic
+ * landmarks (#1342), islands (#1336), nightlife (#1334), the road graph (#1450).
+ */
+export interface MiamiTableSpec {
+  readonly id: MiamiTableId;
+  /** Repo-relative source files: the cache key and the header's source SHA-256. */
+  readonly sources: readonly string[];
+  /** Bump when the encoding of this table changes (readers check it). */
+  readonly schemaVersion: number;
+  /** Meta fields kept from the source's index or header (everything else stays offline). */
+  readonly shipped: readonly string[];
+  build(repo: string): TableIn;
+}
+
+const read = (repo: string, f: string): Buffer => readFileSync(join(repo, f));
+const json = (repo: string, f: string): Record<string, unknown> => JSON.parse(read(repo, f).toString('utf8')) as Record<string, unknown>;
+function pick(o: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const k of keys) {
+    if (!(k in o)) throw new Error(`Miami table source lacks the shipped field ${k}`);
+    out[k] = o[k];
+  }
+  return out;
+}
+
+interface GroundIndex {
+  meta: Record<string, unknown> & { bytes: number; samplesPerSide: number };
+  tiles: { tx: number; tz: number; offset: number; bytes: number }[];
+}
+
+export const MIAMI_TABLES: readonly MiamiTableSpec[] = [
+  {
+    // The NOAA 2021 4 m bare-earth DEMs (#1338, tools/miami/py/ground.py): one section a 256 m tile, packet-local tile
+    // indices, each the generator's raw-deflate blob of 65 x 65 zigzag-varint residuals (decoded by ground-pack.ts).
+    id: 'miami/ground',
+    sources: ['assets/miami/ground/ground.json', 'assets/miami/ground/ground.bin'],
+    schemaVersion: 1,
+    shipped: ['tileM', 'stepM', 'samplesPerSide', 'scale'],
+    build(repo) {
+      const index = json(repo, this.sources[0]!) as unknown as GroundIndex;
+      const bin = read(repo, this.sources[1]!);
+      if (bin.byteLength !== index.meta.bytes) throw new Error(`ground.bin is ${bin.byteLength} bytes, ground.json says ${index.meta.bytes}`);
+      return {
+        schemaVersion: this.schemaVersion,
+        records: index.tiles.length,
+        sourceSha256: sourcesSha256(this.sources.map((f) => read(repo, f))),
+        meta: pick(index.meta, this.shipped),
+        sections: index.tiles.map((t) => ({ tx: t.tx, tz: t.tz, column: 0, bytes: bin.subarray(t.offset, t.offset + t.bytes), deflated: true })),
+      };
+    },
+  },
+  {
+    // The bay's bed (#1344, Codex 7c via tools/miami/py/codex_water.py): one 10 m grid of int16 centimetres NAVD88
+    // (nodata = land), row 0 the northern edge, deflated here. Packet-local origin only (the world one stays offline).
+    id: 'miami/bathymetry',
+    sources: ['assets/miami/water/bathymetry.json', 'assets/miami/water/bathymetry.bin'],
+    schemaVersion: 1,
+    shipped: ['cellM', 'cols', 'rows', 'nodata', 'originLocal', 'format'],
+    build(repo) {
+      const index = json(repo, this.sources[0]!) as Record<string, unknown> & { cols: number; rows: number };
+      const bin = read(repo, this.sources[1]!);
+      if (bin.byteLength !== index.cols * index.rows * 2) throw new Error(`bathymetry.bin is ${bin.byteLength} bytes, not ${index.cols} x ${index.rows} int16`);
+      return {
+        schemaVersion: this.schemaVersion,
+        records: index.cols * index.rows,
+        sourceSha256: sourcesSha256(this.sources.map((f) => read(repo, f))),
+        meta: pick(index, this.shipped),
+        sections: [{ tx: WHOLE_TABLE, tz: WHOLE_TABLE, column: 0, bytes: new Uint8Array(bin.buffer, bin.byteOffset, bin.byteLength), deflate: true }],
+      };
+    },
+  },
+];

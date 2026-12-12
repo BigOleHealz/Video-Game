@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CELL_SIZE, cellOf } from '../cells';
 import { MIAMI_BLOCKOUT_DATA } from './blockout-data';
 import { blockoutTiles, decodeBlockout } from './blockout';
-import { blockoutColliderParts } from './blockout-physics';
+import { BLOCKOUT_PARTS_A_TILE, blockoutColliderParts } from './blockout-physics';
 import { miamiToWorld } from './frame';
 import { cellInTile, cellPlace, districtOfTile, isMiamiDistrict, MIAMI_CELL, MIAMI_DISTRICT_SLOT_MAX, MIAMI_DISTRICT_SLOTS, MIAMI_DISTRICTS, MIAMI_TILE, miamiCellKey, squareIndex, squareSize, tileAt, tileCentre, tileKey, tileOf, tileOfCell } from './grid';
 
@@ -57,16 +57,20 @@ describe("Miami's grid (F1 #1569, docs/miami/ARCHITECTURE.md section 4)", () => 
     expect(seen).toBe(d.ids.length);
     // The buildings come a tile at a time (the encoding's promise, and what a per-tile decode will lean on).
     for (let b = 1; b < d.ids.length; b++) if (d.buildingTile[b] !== d.buildingTile[b - 1]) expect(tiles.get(d.buildingTile[b]!)![0]).toBe(b);
-    // Every collider part holds buildings of its own tile only, and every building is in exactly one part.
-    const parted = new Uint8Array(d.ids.length);
+    // Every collider part holds prisms of its own tile's buildings only, and every prism is in exactly one part (a big
+    // building is split between its blocks: F4 #1572).
+    const parted = new Uint8Array(d.prismTop.length);
+    const inSome = new Uint8Array(d.ids.length);
     for (const part of blockoutColliderParts(d)) {
-      expect(Math.floor(part.key / 64)).toBe(part.tile);
+      expect(Math.floor(part.key / BLOCKOUT_PARTS_A_TILE)).toBe(part.tile);
       for (const b of part.buildings) {
         expect(d.buildingTile[b]).toBe(part.tile);
-        parted[b]!++;
+        inSome[b] = 1;
       }
+      for (const p of part.prisms) parted[p]!++;
     }
     expect(parted.every((n) => n === 1)).toBe(true);
+    expect(inSome.every((n) => n === 1)).toBe(true);
     expect(d.districts.map((x) => x.id)).toEqual(['south-beach', 'brickell', 'downtown', 'islands', 'crossings']);
     expect(d.districts.map((x) => x.slot)).toEqual([1, 2, 3, 4, 5]);
     expect(districtOfTile(d, 0, 0)).toBeNull();

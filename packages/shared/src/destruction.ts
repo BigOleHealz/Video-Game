@@ -410,7 +410,10 @@ export function fixtures(plan: WalkInPlan, chunks: readonly Chunk[]): ChunkFixtu
   plan.furniture.forEach((f, i) => {
     if (!f.solid) return;
     const turned = Math.abs(Math.sin(f.yaw)) > 0.5;
-    out.push({ owner: owners[i]!, building: plan.building.id, x: f.x, y: f.y + f.h / 2, z: f.z, hx: (turned ? f.d : f.w) / 2, hy: f.h / 2, hz: (turned ? f.w : f.d) / 2 });
+    // Item.hit: a deeper box, its centre moved along the item's own z (which turns to (sin, cos) with the yaw).
+    const d = f.hit?.d ?? f.d;
+    const oz = f.hit?.oz ?? 0;
+    out.push({ owner: owners[i]!, building: plan.building.id, x: f.x + oz * Math.sin(f.yaw), y: f.y + f.h / 2, z: f.z + oz * Math.cos(f.yaw), hx: (turned ? d : f.w) / 2, hy: f.h / 2, hz: (turned ? f.w : d) / 2 });
   });
   return out;
 }
@@ -1425,7 +1428,7 @@ export class Destruction {
     // A polygon building the query reaches that isn't cut yet: this is its first hit.
     const source = this.polySource;
     if (source) {
-      for (const b of source.near(x, z, radius)) if (!this.polyTables.has(b) && y - radius <= source.top[b]!) this.wakePoly(b, { x, y, z });
+      for (const b of source.near(x, z, radius)) if (!this.polyTables.has(b) && y - radius <= source.base[b]! + source.top[b]!) this.wakePoly(b, { x, y, z });
     }
     if (this.polyTables.size) {
       const poly = this.nearPoly(x, y, z, radius);

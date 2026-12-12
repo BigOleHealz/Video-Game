@@ -53,9 +53,13 @@ import { FLOOD_FLOOR, inSunbreakFlood, nearSunbreakFlood } from './world/sunbrea
 import { sunbreakPropBoxes } from './world/sunbreak-props';
 import { BASE_STATICS, FUEL_TANKS, RADOME_SHAPE, hasBase } from './world/military';
 import { airportStatics, hasAirport } from './world/airport';
-import { basinGround, edgeOf, polygonDistance, shoreEdges, type Basin, type BlockLayout, type Bounds, type Land, type ShoreEdge } from './world/block';
+import { basinGround, edgeOf, insideLand, polygonDistance, shoreEdges, type Basin, type BlockLayout, type Bounds, type Land, type ShoreEdge } from './world/block';
 import { coastGrid } from './world/coast-grid';
 import { triangulate } from './world/triangulate';
+import { MIAMI_TILE, tileAt, tileCentre, tileKey } from './world/miami/grid';
+import { groundFieldOf, groundMesh, miamiGroundY, type MiamiGroundField } from './world/miami/ground';
+import { TileResidency, type TileBox } from './world/miami/residency';
+
 import { basinField, buildViaductIndex, isleField, isleFieldAt, isleSurfaceAt, viaductColliders } from './viaduct-physics';
 import { ViaductIndex, type ViaductSurface } from './viaduct';
 import { highwayStructureColliders, highwayTerminalHulls } from './world/isla-highway';
@@ -127,6 +131,8 @@ const GROUND = 0x0004_ffff;
 const HULL = 0x0008_ffff;
 /** The walking sweep: everything but CAR_ONLY and HULL. */
 const WALKER_QUERY = 0xffff_fff5;
+/** The walking sweep less the ground (GROUND), over a floor it can't press into (walk). */
+const WALKER_OVER_FLOOR = 0xffff_fff1;
 /** The sweep along a beach's slope or a bridge's deck: everything but CAR_ONLY and GROUND. */
 const SLOPE_QUERY = 0xffff_fff9;
 /**
@@ -137,6 +143,29 @@ const SLOPE_QUERY = 0xffff_fff9;
 const BOX_SKIN = 2;
 /** Slack (m) for float32 poses and Rapier's own rounding when telling whether a box is still inside its leaf. */
 const LEAF_TOLERANCE = 0.02;
+/**
+ * How far over the floor (m) feet still count as on it: a capsule stored on Rapier's float32 grid rides a few 1e-8 m
+ * off it (centre). The snap brings such feet down onto the floor; moveCharacter's unsnapped sweep does the same.
+ */
+const FLOOR_SLACK = 1e-4;
+/**
+ * mayStep: colliders whose tops stand no more than this over the feet (m) are floor: nothing to step onto, and the most
+ * a slide over one can lift the capsule.
+ */
+const STEP_LOW = 0.02;
+/**
+ * mayStep: upright boxes whose tops stand more than this over the feet (m) can't be stepped onto. A step up lifts the
+ * capsule 0.32 m (autostep's 0.3 and the controller's gap), so its lifted foot is 0.34 m up and runs into anything
+ * higher; this adds STEP_LOW's lift and slack. (A picnic table's top is 0.4 m: bots wedged against one ran the full
+ * controller's 20 slides, a step try each, at 150 to 250 us a sweep.)
+ */
+const STEP_TALL = 0.38;
+/** mayStep's slack round the capsule and its move (m). */
+const STEP_SLACK = 0.05;
+/** A box's rotation counts as about y alone when its quaternion's x and z parts are under this. */
+const UPRIGHT = 1e-6;
+/** Most entries stepTops holds before it starts again (destruction's chunks come and go). */
+const STEP_TOPS_MAX = 200_000;
 /** Slots in carGround's cache (a power of two). */
 const GROUND_CACHE = 4096;
 /** Slack round a moved box's bounds and a query's reach (m): past any query's target distance and Rapier's skins. */
@@ -144,6 +173,20 @@ const MOVED_SLACK = 0.5;
 /** How far a character sweep reaches from the capsule's centre before its move (m): the capsule, autostep, snap and slack. */
 const SWEEP_REACH = PLAYER_HALF_HEIGHT + PLAYER_RADIUS + 1;
 /** The fields of Rapier's KinematicCharacterController that its computeColliderMovement passes to the wasm (moveProbe). */
+/** mayStep's view of a collider: left out of the walking sweep (skip), or its top (m) and whether it's an upright box. */
+interface StepTop {
+  skip: boolean;
+  upright: boolean;
+  top: number;
+  /** Its lowest point (m), and whether it's in the ground's set. */
+  bottom: number;
+  ground: boolean;
+}
+const STEP_SKIP: StepTop = { skip: true, upright: false, top: -Infinity, bottom: -Infinity, ground: false };
+/** The broad phase's AABB query as Rapier's World wrapper calls it, with the visitor on handles (no Collider made). */
+interface RawBroadPhase {
+  collidersWithAabbIntersectingAabb(narrowPhase: unknown, bodies: unknown, colliders: unknown, centre: unknown, half: unknown, visit: (handle: number) => boolean): void;
+}
 interface RawController {
   raw: { computeColliderMovement(dt: number, broadPhase: unknown, narrowPhase: unknown, bodies: unknown, colliders: unknown, handle: number, delta: unknown, applyImpulses: boolean, mass: number | null, flags: number | undefined, groups: number | undefined, predicate: undefined): void };
   params: { dt: number };
@@ -326,6 +369,22 @@ export class PhysicsWorld {
   readonly world: RAPIER.World;
   private controller: RAPIER.KinematicCharacterController;
   /**
+   * The walking controller without its snap to the ground (`controller` less enableSnapToGround). The snap only ever
+   * lowers the move, and moveCharacter stands the feet at max(floorAt, feet + move.y): on the floor, where most walking
+   * happens, that max is the floor whether the move was snapped or not, so the snap's cast (a fifth of a sweep) is spent
+   * for nothing. moveCharacter sweeps with this first and sweeps again with `controller` when the snap could count.
+   */
+  private unsnapped: RAPIER.KinematicCharacterController;
+  /**
+   * The walking controller without its step up (`controller` less enableAutostep), and without the snap as well
+   * (`bare`). A step up runs only when the sweep meets a wall, and climbs it only where the wall's top is below the
+   * capsule's lifted foot; against a floor, something under the feet or an upright box standing past head... knee height,
+   * it tries (two to four more casts, a third of a sweep) and fails. moveCharacter sweeps with these where every collider
+   * within reach is one of those (stepless), and the result is the same.
+   */
+  private stepless: RAPIER.KinematicCharacterController;
+  private bare: RAPIER.KinematicCharacterController;
+  /**
    * Where each character's capsule centre is, on Rapier's float32 grid. Characters aren't colliders in the world:
    * nothing collides with them (every query leaves people out), and as leaves of the broad phase their moves changed
    * the order in which a sweep met the statics, which depended on how many world steps had run since. Along a
@@ -411,6 +470,8 @@ export class PhysicsWorld {
   /** Whether the layout has the Beach Club (Harbor Key's beach), whose deck cars drive onto. */
   private club = false;
   readonly lands: readonly Land[];
+  /** Miami's ground heights (world/miami/ground.ts), when its lands carry any: floorAt stands walkers on them. */
+  private readonly miamiGround: MiamiGroundField | null;
   /** Isles with hills (the tropical keys, cays.ts): walkers stand on their heightfield's own surface, as on a beach. */
   private readonly reliefs: readonly Land[];
   /** The layout's bridges, whose raised decks people and cars stand on (bridge.ts). */
@@ -422,6 +483,8 @@ export class PhysicsWorld {
   /** Roads on structure (viaduct.ts): the highway, its ramps and the airport spur, at any height, over and under one another. */
   readonly viaducts: ViaductIndex;
   /** The leaves' deck and parapet slabs, with their closed pose, to turn about their hinges as the leaves lift. */
+  /** The leaves' collider handles (mayStep reads them where they are, never from stepTops). */
+  private readonly leafHandles = new Set<number>();
   private leaves: { collider: RAPIER.Collider; bridge: number; hinge: number; sense: number; x: number; y: number; z: number; phi: number }[] = [];
   /** Swimmers move with their own controller: no stepping up or snapping down, and the bay has no floor collider. */
   /** The Arches' rock, once built (ensureArches). */
@@ -608,6 +671,7 @@ export class PhysicsWorld {
     this.addSeawalls(layout.lands.filter((l) => !l.zone), layout.lands);
     for (const l of layout.lands) if (l.zone) (this.zoneLands.get(l.zone) ?? this.zoneLands.set(l.zone, []).get(l.zone)!).push(l);
     this.lands = layout.lands;
+    this.miamiGround = this.zoneLands.has('miami') ? groundFieldOf(layout.lands) : null;
     this.piers = layout.lands.filter((l) => l.piled);
     this.reliefs = layout.lands.filter((l) => l.relief && l.outline);
     for (const l of this.reliefs) {
@@ -857,6 +921,17 @@ export class PhysicsWorld {
     this.controller.enableAutostep(0.3, 0.2, false);
     this.controller.enableSnapToGround(0.3);
     this.controller.setMaxSlopeClimbAngle((45 * Math.PI) / 180);
+    this.unsnapped = this.world.createCharacterController(CONTROLLER_OFFSET);
+    this.unsnapped.setSlideEnabled(true);
+    this.unsnapped.enableAutostep(0.3, 0.2, false);
+    this.unsnapped.setMaxSlopeClimbAngle((45 * Math.PI) / 180);
+    this.stepless = this.world.createCharacterController(CONTROLLER_OFFSET);
+    this.stepless.setSlideEnabled(true);
+    this.stepless.enableSnapToGround(0.3);
+    this.stepless.setMaxSlopeClimbAngle((45 * Math.PI) / 180);
+    this.bare = this.world.createCharacterController(CONTROLLER_OFFSET);
+    this.bare.setSlideEnabled(true);
+    this.bare.setMaxSlopeClimbAngle((45 * Math.PI) / 180);
     this.swimController = this.world.createCharacterController(CONTROLLER_OFFSET);
     this.swimController.setSlideEnabled(true);
     // The shipwreck on the deep floor (shipwreck.ts): its hull, decks and bulkheads stop swimmers, shots and the camera.
@@ -880,6 +955,7 @@ export class PhysicsWorld {
       const pose = framePose(b, s.y, s.z, s.x, 2 * Math.atan2(s.qx, s.qw));
       const collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(s.hx, s.hy, s.hz).setTranslation(pose.x, pose.y, pose.z).setRotation(pose.q));
       const leaf = leafOf(b, stations[i]!, stations[i + 1]!);
+      if (leaf) this.leafHandles.add(collider.handle);
       if (leaf) this.leaves.push({ collider, bridge: index, hinge: leaf.hinge, sense: leaf.sense, x: s.x, y: s.y, z: s.z, phi: 2 * Math.atan2(s.qx, s.qw) });
       return collider.handle;
     };
@@ -992,7 +1068,10 @@ export class PhysicsWorld {
     // zero movement for a tick every second or so, a stall that differed between server and
     // client and showed as 10 to 30 cm corrections.
     // Aircraft hulls are left to clearOfHulls, which knows how tall they stand.
-    const move = this.sweep(this.controller, t, dx, dz, undefined, WALKER_QUERY);
+    // On the floor, swept without the snap (unsnapped), which only moves y: x and z stand either way. Up off the floor
+    // (a stair, rubble, an upper storey) the snap counts, so the sweep has it from the start.
+    const onFloor = feet0 <= this.floorAt(t.x, t.z, feet0) + FLOOR_SLACK;
+    let move = this.walk(t, dx, dz, onFloor);
     // Store the capsule at exactly the returned feet height. The client's
     // prediction re-places characters from snapshots, so any hidden offset here
     // (the controller's skin, ground snapping) would make the two sides diverge.
@@ -1002,7 +1081,19 @@ export class PhysicsWorld {
     // Stepping off the sand's edge onto a beach's slope, or onto a bridge's ramp.
     // (Not down in the Sunbreak Caves' flooded level, where the key's ground is far overhead.)
     const beach = feet0 < WATER_LEVEL - 2 && this.slopeAt(nx, nz, feet0) === undefined ? undefined : this.slopeAt(nx, nz);
-    const feet = beach !== undefined ? Math.fround(beach) : Math.max(this.floorAt(nx, nz, t.y - CAPSULE_LIFT), t.y + move.y - CAPSULE_LIFT);
+    let feet = beach;
+    if (feet === undefined) {
+      const floor = this.floorAt(nx, nz, t.y - CAPSULE_LIFT);
+      // The snap (move.y down by up to 0.3 m, only when it isn't already rising) can only change max(floor, feet) when
+      // the unsnapped feet stand above the floor: off a step, on rubble or an upper storey. Sweep again with it there.
+      let snapped = !onFloor;
+      if (!snapped && move.y <= 0 && t.y + move.y - CAPSULE_LIFT > floor + FLOOR_SLACK) {
+        move = this.walk(t, dx, dz, false);
+        snapped = true;
+      }
+      // Unsnapped, level with the floor: where the snap would have put them.
+      feet = !snapped && move.y <= 0 ? floor : Math.max(floor, t.y + move.y - CAPSULE_LIFT);
+    } else feet = Math.fround(feet);
     const next = centre(nx, feet, nz);
     this.characters.set(id, next);
     return { x: next.x, y: feet, z: next.z };
@@ -1029,6 +1120,10 @@ export class PhysicsWorld {
     if (this.tunnel) {
       const road = tunnelRoadAt(x, z, ref ?? Infinity);
       if (road !== undefined) return road;
+    }
+    // On Miami's land with height data: its one ground (nothing to ask without data: the datum is street level).
+    if (this.miamiGround) {
+      for (const l of this.zoneLands.get('miami')!) if (l.kind !== 'bridge' && insideLand(l, x, z)) return miamiGroundY(x, z, this.miamiGround);
     }
     return 0;
   }
@@ -1209,6 +1304,126 @@ export class PhysicsWorld {
   }
 
   /**
+   * The walking sweep (WALKER_QUERY) from `at`, with the snap (`snap`) or without, and with the step up only where it could
+   * climb something (stepless).
+   */
+  private walk(at: { x: number; y: number; z: number }, dx: number, dz: number, unsnapped: boolean): { x: number; y: number; z: number } {
+    const r = SWEEP_REACH + Math.abs(dx) + Math.abs(dz);
+    this.flushNear(at.x - r, at.y - r, at.z - r, at.x + r, at.y + r, at.z + r);
+    const step = this.mayStep(at, Math.abs(dx) + Math.abs(dz));
+    const controller = step ? (unsnapped ? this.unsnapped : this.controller) : unsnapped ? this.bare : this.stepless;
+    // With no step and no snap over a floor nothing presses into, the floor's ground can only stand there: left out.
+    const groups = !step && unsnapped && this.stepFloorOnly ? WALKER_OVER_FLOOR : WALKER_QUERY;
+    this.probe.setTranslation(at);
+    this.moveProbe(controller, dx, dz, groups);
+    const move = controller.computedMovement();
+    this.probe.setTranslation(PROBE_PARK);
+    return { x: move.x, y: move.y, z: move.z };
+  }
+
+  /**
+   * Whether a walker's step up could climb anything on a move of `reach` (m) from `at`: false when every collider the
+   * walking sweep could meet is floor (STEP_LOW) or an upright box (turned about y only) taller than STEP_TALL. Anything
+   * else in reach (a kerb, a stair, rubble, a slope, a mesh, a tilted box) keeps it. Without a step up the sweep ends
+   * the same but for one thing: grazing along a wall, a step try that finds the floor again past a seam or corner
+   * carries the capsule on a few tenths of a millimetre further than a slide does (the tick replay: 60 of 8,300 sweeps,
+   * at most 6 mm, mean 1 mm, never a climb).
+   */
+  private mayStep(at: { x: number; y: number; z: number }, reach: number): boolean {
+    const w = this.world;
+    const feet = at.y - CAPSULE_LIFT;
+    this.stepLow = feet + STEP_LOW;
+    this.stepTall = feet + STEP_TALL;
+    this.stepClimbs = false;
+    this.stepFloorOnly = true;
+    const c = (this.stepCentre ??= RAPIER.VectorOps.intoRaw({ x: 0, y: 0, z: 0 }));
+    const h = (this.stepHalf ??= RAPIER.VectorOps.intoRaw({ x: 0, y: 0, z: 0 }));
+    c.x = at.x;
+    c.y = at.y;
+    c.z = at.z;
+    // The capsule, its controller gap, the move and a slide's climb, with slack.
+    h.x = h.z = PLAYER_RADIUS + CONTROLLER_OFFSET + reach + STEP_SLACK;
+    h.y = PLAYER_HALF_HEIGHT + PLAYER_RADIUS + CONTROLLER_OFFSET + reach + STEP_SLACK;
+    (w.broadPhase as unknown as { raw: RawBroadPhase }).raw.collidersWithAabbIntersectingAabb((w.narrowPhase as unknown as { raw: unknown }).raw, (w.bodies as unknown as { raw: unknown }).raw, (w.colliders as unknown as { raw: unknown }).raw, c, h, this.stepVisit);
+    return this.stepClimbs;
+  }
+
+  /** mayStep's reach below and above, and its answer so far (set by stepVisit). */
+  private stepLow = 0;
+  private stepTall = 0;
+  private stepClimbs = false;
+  private stepFloorOnly = true;
+  private stepCentre: ReturnType<typeof RAPIER.VectorOps.intoRaw> | undefined;
+  private stepHalf: ReturnType<typeof RAPIER.VectorOps.intoRaw> | undefined;
+  /**
+   * What the step test needs of each collider that never moves, by handle (StepTop).
+   */
+  private readonly stepTops = new Map<number, StepTop>();
+
+  /** mayStep's broad-phase visitor: false (stop) once a collider in reach could take a step. */
+  private readonly stepVisit = (handle: number): boolean => {
+    if (handle === this.probe.handle) return true;
+    let top = this.stepTops.get(handle);
+    if (top === undefined) {
+      top = this.stepTop(handle);
+      // Vehicles and decks move and tumble, and a drawbridge's leaves tilt: read where they are now, every time.
+      if (!this.boxByHandle.has(handle) && !this.leafHandles.has(handle)) {
+        if (this.stepTops.size > STEP_TOPS_MAX) this.stepTops.clear();
+        this.stepTops.set(handle, top);
+      }
+    }
+    if (top.skip) return true;
+    // Floor-level ground, and nothing else hanging over the floor (an upright box stands on it): the sweep can't press
+    // into the floor (floorOnly).
+    if (top.ground ? top.top > this.stepLow : top.top > this.stepLow && !(top.upright && top.bottom <= this.stepLow)) this.stepFloorOnly = false;
+    if (top.top <= this.stepLow || (top.upright && top.top >= this.stepTall)) return true;
+    this.stepClimbs = true;
+    return false;
+  };
+
+  /** stepTops' entry for a collider, worked out from Rapier. */
+  private stepTop(handle: number): StepTop {
+    const c = this.world.getCollider(handle);
+    if (!c) return STEP_SKIP;
+    // Left out of the walking sweep by its groups (cars-only footprints, aircraft hulls).
+    const g = c.collisionGroups() >>> 0;
+    if (((g >>> 16) & (WALKER_QUERY & 0xffff)) === 0 || ((WALKER_QUERY >>> 16) & g & 0xffff) === 0) return STEP_SKIP;
+    const t = c.translation();
+    const q = c.rotation();
+    const shape = c.shape;
+    const ground = this.ground.has(handle);
+    switch (shape.type) {
+      case RAPIER.ShapeType.Cuboid: {
+        const hy = boxExtents((shape as RAPIER.Cuboid).halfExtents, q).y;
+        return { skip: false, upright: Math.abs(q.x) < UPRIGHT && Math.abs(q.z) < UPRIGHT, top: t.y + hy, bottom: t.y - hy, ground };
+      }
+      case RAPIER.ShapeType.Ball: {
+        const r = (shape as RAPIER.Ball).radius;
+        return { skip: false, upright: false, top: t.y + r, bottom: t.y - r, ground };
+      }
+      case RAPIER.ShapeType.Cylinder:
+      case RAPIER.ShapeType.Capsule: {
+        const s = shape as RAPIER.Cylinder;
+        return { skip: false, upright: false, top: t.y + s.halfHeight + s.radius, bottom: t.y - s.halfHeight - s.radius, ground };
+      }
+      case RAPIER.ShapeType.ConvexPolyhedron:
+      case RAPIER.ShapeType.TriMesh: {
+        const v = (shape as RAPIER.TriMesh).vertices;
+        let top = -Infinity;
+        let bottom = Infinity;
+        for (let i = 0; i < v.length; i += 3) {
+          const y = quatRotate(q, v[i]!, v[i + 1]!, v[i + 2]!).y;
+          top = Math.max(top, y);
+          bottom = Math.min(bottom, y);
+        }
+        return { skip: false, upright: false, top: t.y + top, bottom: t.y + bottom, ground };
+      }
+      default:
+        return { skip: false, upright: false, top: Infinity, bottom: -Infinity, ground };
+    }
+  }
+
+  /**
    * The controller's computeColliderMovement with no filter predicate at all. Rapier's wrapper always hands the wasm a
    * JS closure (castClosure), which it then calls for every candidate collider of every cast the controller makes, even
    * when there is nothing to filter: about 25 calls a sweep through wasm-bindgen's error wrapper, 10 to 15% of a
@@ -1290,46 +1505,62 @@ export class PhysicsWorld {
 
   /** A zone's lands (Land.zone: Miami's), whose colliders wait for openZone and fillZone. */
   private readonly zoneLands = new Map<string, Land[]>();
-  /** The colliders a zone's pieces have made, while it's open. */
-  private readonly zoneColliders = new Map<string, RAPIER.Collider[]>();
-  /** The pieces (zonePieces) an open zone has still to make. */
-  private readonly zoneWaiting = new Map<string, ZonePiece[]>();
+  /** Each open zone's state: which tiles are in, their colliders, and what's still to make (OpenZone). */
+  private readonly zonesOpen = new Map<string, OpenZone>();
+  /** Zones opened in this world's life (OpenZone.epoch: a zone's builders start over when it's opened again). */
+  private zoneOpens = 0;
   /** fillZone's distances, kept between calls. */
   private zoneScratch = new Float64Array(0);
 
   /**
    * Opens a zone (docs/MIAMI-ISLAND.md: the room's MiamiZone when a player comes near, the client's prediction world
    * when its player does) without making anything yet: its ground and seawalls come in pieces through fillZone, nearest
-   * the players first, so no tick or frame pays for the ~5,000 colliders at once. True if it was opened now.
+   * the players first and only within a reach of them (a 256 m tile at a time, residency.ts: docs/miami/ARCHITECTURE.md
+   * F4), so no tick or frame pays for the ~5,000 colliders at once. True if it was opened now.
    */
   openZone(zone: NonNullable<Land['zone']>): boolean {
-    if (this.zoneColliders.has(zone)) return false;
-    this.zoneColliders.set(zone, []);
-    this.zoneWaiting.set(zone, this.zoneLands.has(zone) ? [...zonePieces(this.lands, zone)] : []);
+    if (this.zonesOpen.has(zone)) return false;
+    const pieces = this.zoneLands.has(zone) ? zonePieces(this.lands, zone) : [];
+    this.zonesOpen.set(zone, openZoneState(pieces, ++this.zoneOpens));
     return true;
   }
 
   /** Whether the zone is open (its pieces made or coming, and its buildings' meshes taken). */
   zoneOpen(zone: NonNullable<Land['zone']>): boolean {
-    return this.zoneColliders.has(zone);
-  }
-
-  /** Pieces an open zone has still to make (0 once it's whole, or when it isn't open). */
-  zonePending(zone: NonNullable<Land['zone']>): number {
-    return this.zoneWaiting.get(zone)?.length ?? 0;
+    return this.zonesOpen.has(zone);
   }
 
   /**
-   * Makes an open zone's pieces, nearest to `points` first (a piece's distance is to its box): up to `budget` in cost
-   * (ZonePiece.cost, about a collider each; a fixed count sized from measurement, never the clock, so what exists
-   * follows from the tick and the positions alone), and every piece within `now` metres of a point whatever the budget
-   * (what anyone could reach in a second or two, and a place link's start). Returns the cost spent.
+   * Which opening of the zone this is (a number that changes each time it's opened; 0 while it's closed): a builder that
+   * keeps its own record of what it added (blockout-physics.ts) starts over when it changes.
    */
-  fillZone(zone: NonNullable<Land['zone']>, points: Iterable<{ x: number; z: number }>, budget: number, now = 0): number {
-    const waiting = this.zoneWaiting.get(zone);
-    const colliders = this.zoneColliders.get(zone);
-    if (!waiting?.length || !colliders) return 0;
+  zoneEpoch(zone: NonNullable<Land['zone']>): number {
+    return this.zonesOpen.get(zone)?.epoch ?? 0;
+  }
+
+  /** Pieces of the zone's loaded tiles still to make (0 once they're whole, or when it isn't open). */
+  zonePending(zone: NonNullable<Land['zone']>): number {
+    return this.zonesOpen.get(zone)?.waiting.length ?? 0;
+  }
+
+  /**
+   * Makes an open zone's pieces, nearest to `points` first (a piece's distance is to its box), in the tiles within
+   * `reach` m of a point (residency.ts: a tile is taken whole, its pieces then made over the next calls): up to `budget`
+   * in cost (ZonePiece.cost, about a collider each; a fixed count sized from measurement, never the clock, so what exists
+   * follows from the tick and the positions alone; a piece that would overrun it waits for the next call unless it's
+   * the first), and every piece within `now` metres of a point whatever the budget (what anyone could reach in a second
+   * or two, and a place link's start) up to `cap` in all. Returns the cost spent.
+   */
+  fillZone(zone: NonNullable<Land['zone']>, points: Iterable<{ x: number; z: number }>, budget: number, now = 0, reach = Infinity, cap = Infinity): number {
+    const open = this.zonesOpen.get(zone);
+    if (!open) return 0;
     const at = [...points];
+    for (const tile of open.residency.want(at, Math.max(reach, now))) {
+      open.residency.add(tile);
+      for (const p of open.byTile.get(tile)!) open.waiting.push(p);
+    }
+    const waiting = open.waiting;
+    if (!waiting.length) return 0;
     // Each waiting piece's squared distance to the nearest point (0 inside its box); a tick takes the nearest few by
     // scanning, so nothing is sorted or allocated per piece (this code runs too rarely to be optimised).
     const n = waiting.length;
@@ -1350,10 +1581,15 @@ export class PhysicsWorld {
     for (;;) {
       let k = -1;
       for (let i = 0; i < n; i++) if (d[i]! < Infinity && (k < 0 || d[i]! < d[k]!)) k = i;
-      if (k < 0 || (d[k]! >= now2 && spent >= budget)) break;
+      if (k < 0) break;
+      const piece = waiting[k]!;
+      if (d[k]! >= now2 ? spent + piece.cost > budget && (spent > 0 || budget <= 0) : spent >= cap) break;
       d[k] = Infinity;
-      this.makePiece(waiting[k]!, colliders);
-      spent += waiting[k]!.cost;
+      const list = open.made.get(open.tileOf.get(piece)!)!;
+      const before = list.length;
+      this.makePiece(piece, list);
+      open.count += list.length - before;
+      spent += piece.cost;
       made++;
     }
     if (made) {
@@ -1363,6 +1599,57 @@ export class PhysicsWorld {
       this.dirty = true;
     }
     return spent;
+  }
+
+  /**
+   * Frees the zone's tiles (their ground, seawalls and anything else their pieces made) whose box is farther than
+   * `reach` m from every point, farthest first, at most `tiles` of them. Returns how many it freed. Buildings' meshes
+   * (addZoneMesh) are their own builder's to free (removeZoneMesh).
+   */
+  trimZone(zone: NonNullable<Land['zone']>, points: Iterable<{ x: number; z: number }>, reach: number, tiles = Infinity): number {
+    const open = this.zonesOpen.get(zone);
+    if (!open || !open.residency.count) return 0;
+    let freed = 0;
+    for (const tile of open.residency.drop(points, reach)) {
+      if (freed >= tiles) break;
+      open.residency.remove(tile);
+      const list = open.made.get(tile)!;
+      for (const c of list) this.removeZoneCollider(c);
+      open.count -= list.length;
+      list.length = 0;
+      const pieces = open.byTile.get(tile)!;
+      if (open.waiting.length) {
+        let kept = 0;
+        for (const p of open.waiting) if (!pieces.includes(p)) open.waiting[kept++] = p;
+        open.waiting.length = kept;
+      }
+      freed++;
+    }
+    if (freed) this.dirty = true;
+    return freed;
+  }
+
+  /** The zone's tiles loaded now (taken by fillZone, not yet trimmed), and how many it has in all (tests, the readout). */
+  zoneTiles(zone: NonNullable<Land['zone']>): { loaded: number; total: number } {
+    const r = this.zonesOpen.get(zone)?.residency;
+    return { loaded: r?.count ?? 0, total: r?.size ?? 0 };
+  }
+
+  /** The zone's loaded tiles and their boxes (tests: none past the free reach). */
+  zoneLoadedTiles(zone: NonNullable<Land['zone']>): { key: number; box: TileBox }[] {
+    const r = this.zonesOpen.get(zone)?.residency;
+    return r ? r.keys.filter((k) => r.has(k)).map((key) => ({ key, box: r.box(key)! })) : [];
+  }
+
+  /** Whether a tile of the zone (grid.ts tileKey) is loaded (tests). */
+  zoneTileLoaded(zone: NonNullable<Land['zone']>, tile: number): boolean {
+    return this.zonesOpen.get(zone)?.residency.has(tile) ?? false;
+  }
+
+  private removeZoneCollider(c: RAPIER.Collider): void {
+    this.ground.delete(c.handle);
+    this.rails.delete(c.handle);
+    this.world.removeCollider(c, false);
   }
 
   /**
@@ -1414,30 +1701,26 @@ export class PhysicsWorld {
   /** Frees everything the zone's pieces made, and its meshes (addZoneMesh), and closes it. True if it was open. */
   freeZone(zone: NonNullable<Land['zone']>): boolean {
     this.freeZoneMeshes(zone);
-    this.zoneWaiting.delete(zone);
-    const made = this.zoneColliders.get(zone);
-    if (!made) return false;
-    for (const c of made) {
-      this.ground.delete(c.handle);
-      this.rails.delete(c.handle);
-      this.world.removeCollider(c, false);
-    }
-    this.zoneColliders.delete(zone);
+    const open = this.zonesOpen.get(zone);
+    if (!open) return false;
+    for (const list of open.made.values()) for (const c of list) this.removeZoneCollider(c);
+    this.zonesOpen.delete(zone);
     this.dirty = true;
     return true;
   }
 
-  /** Static meshes added to a zone (Miami's buildings, world/miami/blockout-physics.ts), by tile key, while it's built. */
+  /** Static meshes added to a zone (Miami's buildings, world/miami/blockout-physics.ts), by their key, while it's open. */
   private readonly zoneMeshes = new Map<string, Map<number, RAPIER.Collider>>();
   /** Their colliders' handles: a road vehicle's sweep says when it met one (SweepHit.mesh), never for the zone's ground or seawalls. */
   private readonly zoneMeshHandles = new Set<number>();
 
   /**
-   * Adds one static triangle mesh to a built zone (a tile of Miami's buildings: solid to walkers, cars, boats, aircraft
-   * and shots, and stood on at its roofs). freeZone frees it with the zone. False if the zone isn't built or the tile is in.
+   * Adds one static triangle mesh to an open zone (a part of a tile of Miami's buildings: solid to walkers, cars, boats,
+   * aircraft and shots, and stood on at its roofs). freeZone frees it with the zone, removeZoneMesh on its own. False if
+   * the zone isn't open or the key is in.
    */
   addZoneMesh(zone: NonNullable<Land['zone']>, mesh: { key: number; x: number; z: number; vertices: Float32Array; indices: Uint32Array }): boolean {
-    if (!this.zoneColliders.has(zone) || !mesh.indices.length) return false;
+    if (!this.zonesOpen.has(zone) || !mesh.indices.length) return false;
     const tiles = this.zoneMeshes.get(zone) ?? this.zoneMeshes.set(zone, new Map()).get(zone)!;
     if (tiles.has(mesh.key)) return false;
     const c = this.world.createCollider(RAPIER.ColliderDesc.trimesh(mesh.vertices, mesh.indices).setTranslation(mesh.x, 0, mesh.z));
@@ -1448,8 +1731,9 @@ export class PhysicsWorld {
   }
 
   /**
-   * Takes one mesh out of a zone again (a part of Miami's buildings being made again without a building that was cut
-   * into chunks, BlockoutColliders.exclude; per-tile residency, #1572). False if the zone doesn't hold it.
+   * Frees one of a zone's meshes (addZoneMesh) by its key: a tile's part leaving with its tile (per-tile residency,
+   * #1572, BlockoutColliders.trim), or one being made again without a building that was cut into chunks
+   * (BlockoutColliders.exclude, #1574). False if the zone held none.
    */
   removeZoneMesh(zone: NonNullable<Land['zone']>, key: number): boolean {
     const tiles = this.zoneMeshes.get(zone);
@@ -1462,7 +1746,7 @@ export class PhysicsWorld {
     return true;
   }
 
-  /** Whether a zone holds a mesh for this tile key. */
+  /** Whether a zone holds a mesh for this key. */
   hasZoneMesh(zone: NonNullable<Land['zone']>, key: number): boolean {
     return this.zoneMeshes.get(zone)?.has(key) ?? false;
   }
@@ -1483,9 +1767,9 @@ export class PhysicsWorld {
     this.dirty = true;
   }
 
-  /** Whether the zone's colliders are built, and how many (tests and the debug readout). */
+  /** How many colliders the zone's pieces have made (tests and the debug readout; its meshes are zoneMeshCount). */
   zoneBuilt(zone: NonNullable<Land['zone']>): number {
-    return this.zoneColliders.get(zone)?.length ?? 0;
+    return this.zonesOpen.get(zone)?.count ?? 0;
   }
 
   /** Every collider in the world now (tests: a zone's sleep leaves the count where it was before it woke). */
@@ -2879,6 +3163,9 @@ export class PhysicsWorld {
   dispose(): void {
     this.probeDelta?.free();
     this.probeDelta = undefined;
+    this.stepCentre?.free();
+    this.stepHalf?.free();
+    this.stepCentre = this.stepHalf = undefined;
     this.world.free();
     this.poser.world.free();
   }
@@ -3006,6 +3293,61 @@ export interface ZonePiece {
   walls?: Float32Array;
   /** Plain rectangles (a zone land without an outline): slab and seawalls, as the city's lands have them. */
   slabs?: Land[];
+  /**
+   * The 256 m tile it loads and frees with (world/miami/grid.ts tileKey); without one, the tile holding its box's
+   * centre (zonePieceTile).
+   */
+  tile?: number;
+}
+
+/** The Miami tile (grid.ts tileKey) holding a point. */
+const tileKeyAt = (x: number, z: number): number => {
+  const t = tileAt(x, z);
+  return tileKey(t.tx, t.tz);
+};
+
+/** The tile a zone piece belongs to: its own, or the one holding its box's centre. */
+export const zonePieceTile = (p: ZonePiece): number => p.tile ?? tileKeyAt((p.west + p.east) / 2, (p.north + p.south) / 2);
+
+/** An open zone (Physics.openZone): its tiles' pieces and residency, the colliders each tile has made, what's waiting. */
+interface OpenZone {
+  readonly epoch: number;
+  readonly residency: TileResidency;
+  /** Each tile's pieces. */
+  readonly byTile: ReadonlyMap<number, readonly ZonePiece[]>;
+  /** Each piece's tile. */
+  readonly tileOf: ReadonlyMap<ZonePiece, number>;
+  /** Each tile's colliders made so far (empty while it isn't loaded). */
+  readonly made: Map<number, RAPIER.Collider[]>;
+  /** Pieces of loaded tiles not made yet. */
+  readonly waiting: ZonePiece[];
+  /** Colliders made, over every tile. */
+  count: number;
+}
+
+const ZONE_TILES = new WeakMap<readonly ZonePiece[], { byTile: Map<number, ZonePiece[]>; tileOf: Map<ZonePiece, number>; boxes: Map<number, TileBox> }>();
+
+/** A zone's opening state over its pieces (their grouping by tile worked out once a pieces list, then shared). */
+function openZoneState(pieces: readonly ZonePiece[], epoch: number): OpenZone {
+  let g = ZONE_TILES.get(pieces);
+  if (!g) {
+    g = { byTile: new Map(), tileOf: new Map(), boxes: new Map() };
+    for (const p of pieces) {
+      const tile = zonePieceTile(p);
+      g.tileOf.set(p, tile);
+      (g.byTile.get(tile) ?? g.byTile.set(tile, []).get(tile)!).push(p);
+      const b = g.boxes.get(tile);
+      if (!b) g.boxes.set(tile, { west: p.west, east: p.east, north: p.north, south: p.south });
+      else {
+        b.west = Math.min(b.west, p.west);
+        b.east = Math.max(b.east, p.east);
+        b.north = Math.min(b.north, p.north);
+        b.south = Math.max(b.south, p.south);
+      }
+    }
+    ZONE_TILES.set(pieces, g);
+  }
+  return { epoch, residency: new TileResidency(g.boxes), byTile: g.byTile, tileOf: g.tileOf, made: new Map([...g.byTile.keys()].map((k) => [k, []])), waiting: [], count: 0 };
 }
 
 /** The squares (m) a zone's coast walls are grouped in: a few dozen walls each, a fraction of a millisecond to make. */
@@ -3035,22 +3377,104 @@ function makeZonePieces(all: readonly Land[], lands: readonly Land[]): ZonePiece
   const out: ZonePiece[] = [];
   const rects = lands.filter((l) => l.kind !== 'bridge' && !l.outline);
   if (rects.length) out.push({ ...boundsOf(rects), cost: rects.length * 9, slabs: rects });
+  const field = groundFieldOf(lands);
   for (const l of lands) {
     if (l.kind === 'bridge' || !l.outline) continue;
-    // Its polygon, flat at street level, one triangle mesh (no isle heightfield: kilometres of it at 2 m would cost tens
-    // of megabytes).
-    const ring = l.outline;
-    const [cx, cz] = [(l.west + l.east) / 2, (l.north + l.south) / 2];
-    const vertices = new Float32Array(ring.length * 3);
-    ring.forEach(([x, z], i) => {
-      vertices[i * 3] = x - cx;
-      vertices[i * 3 + 2] = z - cz;
-    });
-    const indices = triangulate(ring);
-    out.push({ west: l.west, east: l.east, north: l.north, south: l.south, cost: 1 + (indices.length / 3) * GROUND_TRIANGLE_COST, ground: { x: cx, z: cz, vertices, indices } });
+    // Its polygon, one triangle mesh on Miami's one ground (world/miami/ground.ts): flat at the datum where no height
+    // data lies under it (no isle heightfield: kilometres of it at 2 m would cost tens of megabytes), cut along the
+    // field's samples where some does. Cut along Miami's 256 m tiles (grid.ts), a piece a tile, so a tile's ground loads
+    // and frees on its own (F4).
+    out.push(...groundTilePieces(l.outline, triangulate(l.outline), field));
     out.push(...coastWallPieces(all, l));
   }
   return out;
+}
+
+/**
+ * A land's flat ground (its polygon's triangles) cut along Miami's tiles (grid.ts): each triangle clipped to every tile
+ * square it crosses, the pieces of a tile one triangle mesh at its centre, vertices shared within it. The clipped
+ * polygons are convex, so a fan keeps each one's winding.
+ */
+function groundTilePieces(ring: readonly (readonly [number, number])[], tris: Uint32Array, field: MiamiGroundField | null): ZonePiece[] {
+  const tiles = new Map<number, { tx: number; tz: number; pos: number[]; idx: number[]; at: Map<string, number> }>();
+  const poly: [number, number][] = [];
+  for (let t = 0; t < tris.length; t += 3) {
+    const [a, b, c] = [ring[tris[t]!]!, ring[tris[t + 1]!]!, ring[tris[t + 2]!]!];
+    const lo = tileAt(Math.min(a[0], b[0], c[0]), Math.min(a[1], b[1], c[1]));
+    const hi = tileAt(Math.max(a[0], b[0], c[0]), Math.max(a[1], b[1], c[1]));
+    for (let tx = lo.tx; tx <= hi.tx; tx++) {
+      for (let tz = lo.tz; tz <= hi.tz; tz++) {
+        const { x: cx, z: cz } = tileCentre(tileKey(tx, tz));
+        const h = MIAMI_TILE / 2;
+        poly.length = 0;
+        poly.push([a[0], a[1]], [b[0], b[1]], [c[0], c[1]]);
+        const clipped = clipToSquare(poly, cx - h, cx + h, cz - h, cz + h);
+        if (clipped.length < 3 || Math.abs(polygonArea(clipped)) < 1e-4) continue;
+        const key = tileKey(tx, tz);
+        let tile = tiles.get(key);
+        if (!tile) tiles.set(key, (tile = { tx, tz, pos: [], idx: [], at: new Map() }));
+        const ids = clipped.map(([x, z]) => {
+          const k = `${x.toFixed(3)},${z.toFixed(3)}`;
+          let i = tile!.at.get(k);
+          if (i === undefined) {
+            tile!.at.set(k, (i = tile!.pos.length / 2));
+            tile!.pos.push(x, z);
+          }
+          return i;
+        });
+        for (let k = 1; k + 1 < ids.length; k++) if (ids[0] !== ids[k] && ids[k] !== ids[k + 1] && ids[0] !== ids[k + 1]) tile.idx.push(ids[0]!, ids[k]!, ids[k + 1]!);
+      }
+    }
+  }
+  const out: ZonePiece[] = [];
+  for (const [key, t] of tiles) {
+    if (!t.idx.length) continue;
+    const { x: cx, z: cz } = tileCentre(key);
+    const pts: [number, number][] = [];
+    let [west, east, north, south] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (let i = 0; i < t.pos.length; i += 2) {
+      const [x, z] = [t.pos[i]!, t.pos[i + 1]!];
+      pts.push([x, z]);
+      west = Math.min(west, x);
+      east = Math.max(east, x);
+      north = Math.min(north, z);
+      south = Math.max(south, z);
+    }
+    // On Miami's one ground: flat at the datum, or cut along the field's samples where height data lies under it.
+    const { vertices, indices } = groundMesh(field, pts, Uint32Array.from(t.idx), cx, cz);
+    out.push({ west, east, north, south, cost: 1 + (indices.length / 3) * GROUND_TRIANGLE_COST, ground: { x: cx, z: cz, vertices, indices }, tile: key });
+  }
+  return out;
+}
+
+/** A convex or simple polygon clipped to an axis-aligned square (Sutherland-Hodgman): convex in, convex out. */
+function clipToSquare(poly: readonly [number, number][], west: number, east: number, north: number, south: number): [number, number][] {
+  let pts: [number, number][] = poly.slice();
+  const edge = (inside: (p: [number, number]) => boolean, cut: (p: [number, number], q: [number, number]) => [number, number]) => {
+    const out: [number, number][] = [];
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i]!;
+      const q = pts[(i + 1) % pts.length]!;
+      const [pi, qi] = [inside(p), inside(q)];
+      if (pi) out.push(p);
+      if (pi !== qi) out.push(cut(p, q));
+    }
+    pts = out;
+  };
+  const atX = (x: number) => (p: [number, number], q: [number, number]): [number, number] => [x, p[1] + ((q[1] - p[1]) * (x - p[0])) / (q[0] - p[0])];
+  const atZ = (z: number) => (p: [number, number], q: [number, number]): [number, number] => [p[0] + ((q[0] - p[0]) * (z - p[1])) / (q[1] - p[1]), z];
+  edge((p) => p[0] >= west, atX(west));
+  if (pts.length) edge((p) => p[0] <= east, atX(east));
+  if (pts.length) edge((p) => p[1] >= north, atZ(north));
+  if (pts.length) edge((p) => p[1] <= south, atZ(south));
+  return pts;
+}
+
+/** A polygon's signed area (shoelace). */
+function polygonArea(poly: readonly [number, number][]): number {
+  let a = 0;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) a += poly[j]![0] * poly[i]![1] - poly[i]![0] * poly[j]![1];
+  return a / 2;
 }
 
 /** The union of lands' boxes. */
@@ -3105,5 +3529,5 @@ function coastWallPieces(all: readonly Land[], l: Land): ZonePiece[] {
     bin.north = Math.min(bin.north, az, bz);
     bin.south = Math.max(bin.south, az, bz);
   }
-  return [...bins.values()].map((b) => ({ west: b.west, east: b.east, north: b.north, south: b.south, cost: b.nums.length / 2, walls: Float32Array.from(b.nums) }));
+  return [...bins.values()].map((b) => ({ west: b.west, east: b.east, north: b.north, south: b.south, cost: b.nums.length / 2, walls: Float32Array.from(b.nums), tile: tileKeyAt(b.nums[0]!, b.nums[1]!) }));
 }

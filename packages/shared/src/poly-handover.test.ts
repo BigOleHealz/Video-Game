@@ -7,7 +7,8 @@ import { POLY_COLLIDERS_A_TICK, Simulation } from './sim';
 import { CITY_WITH_BASE } from './world/military';
 import { MIAMI_BLOCKOUT_DATA } from './world/miami/blockout-data';
 import { decodeBlockout } from './world/miami/blockout';
-import { BlockoutColliders } from './world/miami/blockout-physics';
+import { BlockoutColliders, blockoutColliderParts } from './world/miami/blockout-physics';
+import { MIAMI_TILE_SLACK } from './world/miami/residency';
 import { polySource } from './world/miami/poly-source';
 
 /**
@@ -246,6 +247,136 @@ describe("a cut polygon building's colliders go in a slice a tick", () => {
     const car = sim.vehicles.get(1)!;
     expect((car.x - wall.c.x) * n.x + (car.z - wall.c.z) * n.z).toBeLessThan(2.6);
   }, 60_000);
+
+  it("its tile freed by residency in the middle: the chunks stay and finish, and the tile's parts come back without it", () => {
+    const REACH = 300;
+    const FREE = REACH + MIAMI_TILE_SLACK;
+    const walls = openWalls(BIG);
+    const b = at(BIG);
+    const here = [middle(b)];
+    // (Nobody within reach of any of Miami's tiles.)
+    const away = [{ x: here[0]!.x + 50_000, z: here[0]!.z }];
+    const parts = blockoutColliderParts(d).filter((p) => p.buildings.includes(b));
+    /** A simulation whose colliders hold only the tiles round the building, as a zone's fill makes them. */
+    const tiled = (): { sim: Simulation; colliders: BlockoutColliders; tick: () => void } => {
+      const sim = new Simulation(CITY_WITH_BASE);
+      let now = 100;
+      sim.clock = () => now;
+      sim.physics.buildZone('miami');
+      const colliders = new BlockoutColliders(d);
+      colliders.build(sim.physics, here, Infinity, 0, REACH);
+      sim.setMiamiPoly({ source, colliders });
+      return { sim, colliders, tick: () => void now++ };
+    };
+    const { sim, colliders, tick } = tiled();
+    const physics = sim.physics;
+    const partsIn = (): number => parts.filter((p) => physics.hasZoneMesh('miami', p.key)).length;
+    const before = physics.colliderCount;
+    const meshes = physics.zoneMeshCount('miami');
+    expect(partsIn()).toBe(parts.length);
+    solid(physics, walls);
+
+    // Cut, one slice in the tick of the hit and one more the next: half way.
+    const target = walls[0]!;
+    hitWall(sim, target.c);
+    const building = sim.destruction.building(POLY_INDEX + b)!;
+    const slices = Math.ceil(building.count / POLY_COLLIDERS_A_TICK);
+    expect(slices).toBeGreaterThanOrEqual(4);
+    tick();
+    sim.stepPolyHandover();
+    expect(sim.polyPending).toBe(building.count - 2 * POLY_COLLIDERS_A_TICK);
+    expect(sim.polyHandingOver(building.index)).toBe(true);
+    expect(colliders.excluded(b)).toBe(false);
+    solid(physics, walls);
+
+    // Everyone leaves and residency frees the tile: its shared parts go (the prism with them), the chunk colliders
+    // already in stay, and the hand-over is still on. What is not in yet is not solid, as nothing of a tile nobody is
+    // near is: the whole buildings round it went with the same parts.
+    const half = physics.colliderCount;
+    expect(colliders.trim(physics, away, FREE)).toBeGreaterThan(0);
+    expect(colliders.tileLoaded(parts[0]!.tile)).toBe(false);
+    expect(physics.zoneMeshCount('miami')).toBe(0);
+    expect(physics.colliderCount).toBe(half - meshes);
+    expect(sim.polyHandingOver(building.index)).toBe(true);
+    expect(colliders.excluded(b)).toBe(false);
+    // (The piece the blast reached was in the first slice: it still stops a ray, and it is that chunk.)
+    expect(rayAt(physics, target.c, 1, 3)?.chunk).toBe(building.first + target.i);
+
+    // The hand-over goes on at its pace and ends: the building is excluded, and that adds no part of a tile that is out.
+    for (let k = 2; k < slices; k++) {
+      expect(sim.polyPending).toBeGreaterThan(0);
+      tick();
+      sim.stepPolyHandover();
+      expect(physics.zoneMeshCount('miami')).toBe(0);
+    }
+    expect(sim.polyPending).toBe(0);
+    expect(sim.polyHandingOver(building.index)).toBe(false);
+    expect(colliders.excluded(b)).toBe(true);
+    expect(partsIn()).toBe(0);
+    // Its collision is its standing chunks alone, every one of them: the world a building cut with its tile out has.
+    solid(physics, walls);
+    for (const { i, c } of walls) expect(rayAt(physics, c, 1, 3)!.chunk).toBe(building.first + i);
+    const ref = tiled();
+    ref.colliders.trim(ref.sim.physics, away, FREE);
+    hitWall(ref.sim, target.c);
+    ref.sim.stepPolyHandover(true);
+    expect(ref.colliders.excluded(b)).toBe(true);
+    expect(physics.colliderCount).toBe(ref.sim.physics.colliderCount);
+
+    // Someone comes back: the tile's parts are made again, without the building. Nothing of it is solid twice: a
+    // broken wall is a hole at once (no prism behind it).
+    colliders.build(physics, here, Infinity, 0, REACH);
+    expect(colliders.done(physics)).toBe(true);
+    expect(colliders.excluded(b)).toBe(true);
+    const only = parts.filter((p) => p.buildings.length === 1).length;
+    expect(physics.zoneMeshCount('miami')).toBe(meshes - only);
+    sim.breakChunks([building.first + target.i]);
+    expect(rayAt(physics, target.c, 1, 2.5)).toBeNull();
+    solid(physics, walls, new Set([target.i]));
+
+    // Its rebuild puts everything back as it was before the hit.
+    sim.restoreBuilding(building.index);
+    expect(colliders.excludedCount).toBe(0);
+    expect(physics.zoneMeshCount('miami')).toBe(meshes);
+    expect(physics.colliderCount).toBe(before);
+    solid(physics, walls);
+
+    // The other way round: the tile is freed and loads again before the hand-over ends. The parts come back with the
+    // building (it isn't excluded until its last slice: solid twice over meanwhile, as in any hand-over), and the last
+    // slice takes it out of them.
+    tick();
+    hitWall(sim, target.c);
+    const again = sim.destruction.building(POLY_INDEX + b)!;
+    colliders.trim(physics, away, FREE);
+    expect(physics.zoneMeshCount('miami')).toBe(0);
+    tick();
+    sim.stepPolyHandover();
+    colliders.build(physics, here, Infinity, 0, REACH);
+    expect(physics.zoneMeshCount('miami')).toBe(meshes);
+    expect(sim.polyHandingOver(again.index)).toBe(true);
+    expect(colliders.excluded(b)).toBe(false);
+    expect(partsIn()).toBe(parts.length);
+    solid(physics, walls);
+    for (let k = 2; k < slices; k++) {
+      tick();
+      sim.stepPolyHandover();
+    }
+    expect(sim.polyPending).toBe(0);
+    expect(colliders.excluded(b)).toBe(true);
+    expect(physics.zoneMeshCount('miami')).toBe(meshes - only);
+    for (const { i, c } of walls) expect(rayAt(physics, c, 1, 3)!.chunk).toBe(again.first + i);
+
+    // Rebuilt while its tile is out: its chunks go, no part is made for it, and the tile loads whole.
+    colliders.trim(physics, away, FREE);
+    sim.restoreBuilding(again.index);
+    expect(colliders.excludedCount).toBe(0);
+    expect(physics.zoneMeshCount('miami')).toBe(0);
+    expect(physics.colliderCount).toBe(before - meshes);
+    colliders.build(physics, here, Infinity, 0, REACH);
+    expect(physics.zoneMeshCount('miami')).toBe(meshes);
+    expect(physics.colliderCount).toBe(before);
+    solid(physics, walls);
+  }, 120_000);
 
   it('a free, a rebuild or the source taken away in the middle leaves nothing behind', () => {
     const walls = openWalls(BIG);

@@ -1,10 +1,11 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { attribute, cos, exp2, float, floor, instancedDynamicBufferAttribute, max, min, mix, mod, positionGeometry, positionLocal, select, sin, smoothstep, step, vec3 } from 'three/tsl';
+import { abs, attribute, cos, exp2, float, floor, instancedDynamicBufferAttribute, materialColor, max, min, mix, mod, normalView, positionGeometry, positionLocal, positionView, positionViewDirection, select, sin, smoothstep, step, vec2, vec3 } from 'three/tsl';
 type TslNode = THREE.Node<'float'>;
 import { BODY_PIVOT, CHEETAH, DOOR_SWING, CRUSH_CELLS, CRUSH_COLS, CRUSH_ROWS, Dent, DENT_FULL, offWheels, paneAt, shatteredMask, Wheel } from '@game/shared';
 import { sampleCrush } from './crush-view';
 import { cabinFor, CHEETAH_STYLE, type CarDoor, type CarStyle } from './car-styles';
+import { SHADOW_ONLY_LAYER } from './shadow-casters';
 
 export interface CarPose {
   id: number;
@@ -52,15 +53,34 @@ export interface CarPose {
   headlamps?: number;
   /** Its brake lamps, 0 (off) .. 1 (lit); CarLights.prepare. */
   brake?: number;
+  /** Its reversing lamps, 0 (off) .. 1 (lit); CarLights.prepare. */
+  reverse?: number;
 }
 
 /** The model's own lamp lenses when lit (CarStyle.lamps): colour, and brightness over 1 so they bloom where the tier has bloom. */
 const HEAD_LAMP = new THREE.Color(1.0, 0.93, 0.8);
 const HEAD_LAMP_LIT = 7;
-const TAIL_LAMP = new THREE.Color(1.0, 0.03, 0.015);
-const TAIL_LAMP_LIT = 0.15;
+/**
+ * A tail lamp's red. AgX tone mapping washes a bright pure red out to salmon (a brake lamp at 3 drew as a flat orange
+ * pink), so its green and blue go a little below zero: that keeps the lit lens a deep, clean red as it brightens.
+ */
+const TAIL_LAMP = new THREE.Color(1.0, -0.075, -0.06);
+/** The running tail lamps after dark: a dim red. */
+const TAIL_LAMP_LIT = 0.32;
 /** A brake lamp on top of the running tail lamp: far brighter, and it lights by day too. */
-const BRAKE_LAMP_LIT = 3;
+const BRAKE_LAMP_LIT = 1.5;
+/** How much brighter a lit brake lamp's middle burns, toward pinkish white. */
+const BRAKE_LAMP_HOT = 0.1;
+/** The reversing lamps: a cool white. */
+const REVERSE_LAMP = new THREE.Color(1.0, 0.97, 0.92);
+const REVERSE_LAMP_LIT = 2.2;
+/** The brightest a tail lamp's unlit red glass is (linear): a deep red, glossy over its reflector. */
+const TAIL_LENS_MAX = 0.3;
+/** A lit lamp's rim against its middle. */
+const LAMP_RIM = 0.5;
+/** The reflector cells behind a lamp's lens (m across), and how deep their pattern runs (share of the light). */
+const LAMP_CELL = 0.022;
+const LAMP_CELLS = 0.3;
 /** Lamps lie in the end tenth of the car: the glow starts this far along the half length from the middle. */
 const LAMP_FROM = 0.7;
 const LAMP_FULL = 0.74;
@@ -560,7 +580,7 @@ export const PerCar = {
   More: 4,
   /** The tank crush levels (packCrush). */
   Crush: 8,
-  /** How far the driver's door has swung open (rad), then the headlamps (0..1) and the brake lamps (0..1). */
+  /** How far the driver's door has swung open (rad), then the headlamps (0..1), the brake lamps (0..1) and the reversing lamps (0..1). */
   Door: 12,
 } as const;
 
@@ -573,10 +593,27 @@ interface Part {
   body: boolean;
   mount: Mount;
   /**
-   * A left wheel that also draws its axle's right wheel (pairWheels): two instances per car, the second on this
-   * corner's hub turned half round, so the outer face looks out on the right.
+   * The other corners a front-left wheel also draws (pairWheels): one instance per car per corner, after its own. A right
+   * wheel is the left one turned half round on its own hub, so the outer face looks out on the right; a rear wheel the
+   * same size as the front is the front one on the rear hub.
    */
-  pair?: Corner;
+  also?: readonly Corner[];
+  /** Drawn by the sun's shadow camera only (the body's merged caster, shadowProxy): never in view, so no warm-up waits on it. */
+  shadowOnly?: boolean;
+}
+
+/** Whether two calipers (their boxes in the hub's frame) are the same shape in the same place, within a centimetre. */
+function sameCaliper(a: THREE.Box3 | undefined, b: THREE.Box3 | undefined): boolean {
+  if (!a || !b) return false;
+  return a.min.distanceTo(b.min) < 0.01 && a.max.distanceTo(b.max) < 0.01;
+}
+
+/** Whether two wheels (their boxes in the hub's frame) are the same size, so one can be drawn as the other. */
+function sameWheel(a: THREE.Box3 | undefined, b: THREE.Box3 | undefined): boolean {
+  if (!a || !b) return false;
+  const sa = a.getSize(new THREE.Vector3());
+  const sb = b.getSize(new THREE.Vector3());
+  return Math.abs(sa.x - sb.x) <= 0.05 * sa.x && Math.abs(sa.y - sb.y) <= 0.03 * sa.y && Math.abs(sa.z - sb.z) <= 0.03 * sa.z;
 }
 
 /** Turns a left wheel half round about the vertical, into a right wheel (a turn, not a mirror: lettering reads true). */
@@ -693,6 +730,11 @@ export class CarFleet {
   }
   /** The middle of the model's right headlamp (car frame), measured off its lamp lenses; null without them. */
   headlamp: THREE.Vector3 | null = null;
+  /**
+   * The middle of the right tail lamp's outer cluster (car frame, on the lens's rear face) and its rough size across (m),
+   * measured off the tail lamp lenses; null without them. CarLights hangs the night halo there.
+   */
+  tailLamp: { at: THREE.Vector3; size: number } | null = null;
   /** The fitted body's crumple extent (set with the model). */
   private crumpleBox: CrumpleBox = { length: CHEETAH.halfLength, width: 1, height: 1.2 };
   private flatScale = new THREE.Matrix4();
@@ -738,6 +780,11 @@ export class CarFleet {
      * lacquer and not plastic. Low leaves it out (another specular lobe on every painted pixel).
      */
     private readonly clearcoat = false,
+    /**
+     * True casts the body's sun shadow through one merged, position-only caster that dents and swings its door as the body
+     * does, instead of a shadow draw per body material (paint, chrome, trim, lamps: three fewer per style in the box, Low).
+     */
+    private readonly shadowProxy = false,
   ) {
     this.perCar = new THREE.InstancedInterleavedBuffer(new Float32Array(capacity * PER_CAR), PER_CAR).setUsage(THREE.DynamicDrawUsage);
     this.placeholder = new THREE.InstancedMesh(this.placeholderGeometry, placeholderMaterial, capacity);
@@ -771,6 +818,7 @@ export class CarFleet {
     root.updateMatrixWorld(true);
     this.roof = roofTop(root) ?? this.roof;
     this.headlamp = null;
+    this.tailLamp = null;
     // Hubs: the Wheel_XX pivots, in the fitted car frame.
     const hubAt = new Map<Corner, THREE.Vector3>();
     model.traverse((o) => {
@@ -779,6 +827,7 @@ export class CarFleet {
     });
     const groups = new Map<string, { material: THREE.Material; mount: Mount; geometries: THREE.BufferGeometry[] }>();
     const wheelBox = new Map<Corner, THREE.Box3>();
+    const caliperBox = new Map<Corner, THREE.Box3>();
     const wheelParts = new Map<Corner, THREE.BufferGeometry[]>();
     model.traverse((o) => {
       const mesh = o as THREE.Mesh;
@@ -795,6 +844,10 @@ export class CarFleet {
           const box = wheelBox.get(mount.corner) ?? new THREE.Box3();
           wheelBox.set(mount.corner, box.union(g.boundingBox!));
           wheelParts.set(mount.corner, [...(wheelParts.get(mount.corner) ?? []), g]);
+        } else {
+          g.computeBoundingBox();
+          const box = caliperBox.get(mount.corner) ?? new THREE.Box3();
+          caliperBox.set(mount.corner, box.union(g.boundingBox!));
         }
       }
       const where = mount.kind === 'body' ? 'body' : `${mount.kind}:${mount.corner}`;
@@ -828,26 +881,41 @@ export class CarFleet {
     const bodyParts = [...groups.values()].filter((e) => e.mount.kind === 'body' && e.material.name !== this.style.shadow).flatMap((e) => e.geometries);
     const profile = doorProfile(bodyParts, this.style.door);
     this.hinge = doorHinge(profile, this.style.door);
-    // Paired wheels: the left wheel of each axle draws the right one too, where both wear the same material.
-    const pairs = new Map<{ material: THREE.Material; mount: Mount; geometries: THREE.BufferGeometry[] }, Corner>();
+    // Paired wheels: the front-left wheel draws the other three too, where they wear the same material (and the rear ones
+    // are the front's size): one draw per wheel material instead of four.
+    const pairs = new Map<{ material: THREE.Material; mount: Mount; geometries: THREE.BufferGeometry[] }, Corner[]>();
     if (this.pairWheels) {
-      for (const [key, e] of [...groups.entries()]) {
-        if (e.mount.kind !== 'wheel' || e.mount.corner[1] !== 'R' || !this.hubs.has(e.mount.corner)) continue;
-        const right = e.mount.corner;
-        const leftCorner = `${right[0]}L` as Corner;
-        // The same material and attributes on the left wheel of this axle (the key differs only in its corner).
-        const left = groups.get(key.replace(`wheel:${right}:`, `wheel:${leftCorner}:`));
-        if (!left || !this.hubs.has(leftCorner)) continue;
-        pairs.set(left, right);
-        for (const g of e.geometries) g.dispose();
-        groups.delete(key);
+      // Each left wheel draws its axle's right one (a scanned pair is the same wheel); the front left takes the rear axle
+      // too where the rear wheel is the front's size.
+      const rearFolds = sameWheel(wheelBox.get('FL'), wheelBox.get('RL'));
+      const leads: ['wheel' | 'caliper', Corner, readonly Corner[]][] = [['wheel', 'FL', rearFolds ? ['FR', 'RL', 'RR'] : ['FR']], ['wheel', 'RL', ['RR']]];
+      // A caliper can't be turned round onto the other side (it would sit on the wrong side of the disc), but a rear one
+      // where the front one sits (the same shape in the same place on its hub) is the front one on the rear hub.
+      for (const side of ['L', 'R'] as const) {
+        if (sameCaliper(caliperBox.get(`F${side}`), caliperBox.get(`R${side}`))) leads.push(['caliper', `F${side}`, [`R${side}`]]);
+      }
+      for (const [kind, lead, others] of leads) {
+        for (const [key, e] of [...groups.entries()]) {
+          if (e.mount.kind === 'body' || e.mount.kind !== kind || e.mount.corner !== lead || !this.hubs.has(lead)) continue;
+          const also: Corner[] = [];
+          for (const corner of others) {
+            // The same material and attributes on that corner's part (the key differs only in its corner).
+            const other = key.replace(`${kind}:${lead}:`, `${kind}:${corner}:`);
+            const o = groups.get(other);
+            if (!o || !this.hubs.has(corner)) continue;
+            also.push(corner);
+            for (const g of o.geometries) g.dispose();
+            groups.delete(other);
+          }
+          if (also.length) pairs.set(e, also);
+        }
       }
     }
     // One clone per material and per kind of mount: body clones crumple, wheel clones (on their hubs) don't.
     const clones = new Map<string, THREE.MeshStandardMaterial>();
     for (const entry of groups.values()) {
       const { material, mount, geometries } = entry;
-      const pair = pairs.get(entry);
+      const also = pairs.get(entry);
       let merged = mergeGeometries(geometries);
       for (const g of geometries) g.dispose();
       if (!merged) continue;
@@ -913,7 +981,7 @@ export class CarFleet {
         clones.set(cloneKey, mat);
         this.owned.push(mat);
       }
-      const slots = pair ? this.capacity * 2 : this.capacity;
+      const slots = this.capacity * (1 + (also?.length ?? 0));
       const mesh = new THREE.InstancedMesh(merged, mat, slots);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(slots * 3).fill(1), 3).setUsage(THREE.DynamicDrawUsage);
@@ -929,12 +997,46 @@ export class CarFleet {
       mesh.frustumCulled = false;
       this.group.add(mesh);
       const placed: Mount = mount.kind !== 'body' && this.hubs.has(mount.corner) ? mount : { kind: 'body' };
-      mesh.name = placed.kind === 'body' ? `body:${material.name}` : `${placed.kind}:${placed.corner}${pair ? `+${pair}` : ''}`;
-      this.parts.push(pair && placed.kind !== 'body' ? { mesh, body, mount: placed, pair } : { mesh, body, mount: placed });
+      mesh.name = placed.kind === 'body' ? `body:${material.name}` : `${placed.kind}:${[placed.corner, ...(also ?? [])].join('+')}`;
+      this.parts.push(also && placed.kind !== 'body' ? { mesh, body, mount: placed, also } : { mesh, body, mount: placed });
       this.owned.push(merged);
     }
+    if (this.shadowProxy) this.mergeShadow();
     this.placeholder.count = 0;
     this.warmFrames = WARM_FRAMES;
+  }
+
+  /**
+   * One caster for every body part that casts (see the constructor's `shadowProxy`): their positions and door tags merged,
+   * drawn by the shadow camera alone with the body's crumple, so a dented car's shadow and its open door's are as before.
+   */
+  private mergeShadow(): void {
+    const casters = this.parts.filter((p) => p.mount.kind === 'body' && p.mesh.castShadow);
+    if (casters.length < 2) return;
+    const geometries = casters.map((p) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', p.mesh.geometry.getAttribute('position'));
+      g.setAttribute('carDoor', p.mesh.geometry.getAttribute('carDoor'));
+      g.setIndex(p.mesh.geometry.getIndex());
+      return g;
+    });
+    const merged = mergeGeometries(geometries);
+    if (!merged) return;
+    const material = new THREE.MeshBasicNodeMaterial();
+    material.name = 'car-shadow';
+    material.positionNode = this.crumple(this.crumpleBox);
+    const mesh = new THREE.InstancedMesh(merged, material, this.capacity);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.count = 0;
+    mesh.name = 'body:shadow';
+    mesh.castShadow = true;
+    mesh.receiveShadow = false;
+    mesh.frustumCulled = false;
+    mesh.layers.set(SHADOW_ONLY_LAYER);
+    for (const p of casters) p.mesh.castShadow = false;
+    this.group.add(mesh);
+    this.parts.push({ mesh, body: false, mount: { kind: 'body' }, shadowOnly: true });
+    this.owned.push(merged, material);
   }
 
   /**
@@ -949,35 +1051,81 @@ export class CarFleet {
    * position. (Its pitch and roll, a few degrees, are left out of the push.)
    */
   /**
-   * Lights a material's lamp lenses (CarStyle.lamps) by the car's headlamp and brake levels: the headlamps' part of it in
-   * the front tenth of the car, the tail lamps' in the rear tenth, and on glass only what isn't a window. The light comes
-   * from the model's own housings, so it sits in them however the body turns, pitches or rolls. Also notes the right
-   * headlamp's middle (headlamp) for the real light on High.
+   * Lights a material's lamp lenses (CarStyle.lamps) by the car's lamp levels: the headlamps' part of it in the front
+   * tenth of the car, the tail lamps' in the rear tenth, and on glass only what isn't a window. The light comes from the
+   * model's own housings, so it sits in them however the body turns, pitches or rolls.
+   *
+   * At the rear only the lens's red parts take the tail and brake light, and its white or clear parts the reversing
+   * light (an amber indicator stays dark), read from the lens's own colour and texture. A lit lamp isn't a flat sticker:
+   * it burns brightest in the middle of its housing and dims toward the rim, shows the reflector's cells behind the lens
+   * up close, and is brightest seen square on (a lamp's optics throw its light rearward). Also notes the right headlamp's
+   * middle (headlamp) for the real light on High and the right tail lamp's (tailLamp) for the night halo.
    */
   private lightLamps(mat: THREE.MeshStandardMaterial, geometry: THREE.BufferGeometry): void {
     const lamps = this.style.lamps;
     const head = !!lamps?.head.includes(mat.name);
     const tail = !!lamps?.tail.includes(mat.name);
-    if (!head && !tail) return;
+    // Reversing lamps: the white parts of the materials named for them, or else of the tail lamps' own lenses.
+    const reverses = lamps?.reverse ? lamps.reverse.includes(mat.name) : tail;
+    if (!head && !tail && !reverses) return;
     const L = this.crumpleBox.length;
     const glass = this.style.glass.includes(mat.name) && !!geometry.getAttribute('carPane');
-    const z = positionGeometry.z;
+    const p = positionGeometry;
     const levels = this.perCarVec4(PerCar.Door);
     // On glass, only the panes that aren't windows (withPanes tags those -1): the headlamp covers.
     const lens = glass ? float(1).sub(step(0, floor(attribute('carPane', 'float').add(0.5)))) : float(1);
-    const front = head ? float(1).sub(smoothstep(-L * LAMP_FULL, -L * LAMP_FROM, z)).mul(lens) : float(0);
-    const rear = tail ? smoothstep(L * LAMP_FROM, L * LAMP_FULL, z).mul(lens) : float(0);
+    const front = head ? float(1).sub(smoothstep(-L * LAMP_FULL, -L * LAMP_FROM, p.z)).mul(lens) : float(0);
+    const rear = smoothstep(L * LAMP_FROM, L * LAMP_FULL, p.z).mul(lens);
+    // What the lens is made of where it is lit: red (tail and brake) or white and clear glass (reversing).
+    const c = materialColor.rgb;
+    const peak = max(c.r, max(c.g, c.b));
+    const red = tail ? smoothstep(0.5, 0.8, c.r.sub(max(c.g, c.b)).div(c.r.max(1e-4))) : float(0);
+    const white = float(reverses ? 1 : 0).mul(float(1).sub(smoothstep(0.15, 0.35, peak.sub(min(c.r, min(c.g, c.b))).div(peak.max(1e-4)))).mul(smoothstep(0.05, 0.2, peak)));
+    const box = this.lensBox(geometry, L, glass);
+    // The lamp's own falloff across its housing: a soft plateau over the middle of the lens that dims toward its rim. Only
+    // where one material is just the tail lamps (a lens shared with the indicators or the reversing lamps spans more).
+    let core: THREE.Node<'float'> = float(1);
+    let hotSpot: THREE.Node<'float'> = float(0.4);
+    if (tail && !head && box && !mat.map) {
+      const r = Math.max(0.02, Math.min(box.halfX, box.halfY) * 0.9);
+      const qx = abs(abs(p.x).sub(box.cx)).sub(Math.max(0, box.halfX - r)).max(0);
+      const qy = abs(p.y.sub(box.cy)).sub(Math.max(0, box.halfY - r)).max(0);
+      core = mix(float(1), float(LAMP_RIM), smoothstep(0.15, 1, vec2(qx, qy).length().div(r)));
+      hotSpot = core.sub(LAMP_RIM).div(1 - LAMP_RIM).pow(2);
+    }
+    // The reflector's cells behind the lens (across the rear face, or along the side where it wraps round), which blur
+    // into an even glow a few metres off.
+    const cell = vec2(p.x.add(p.z).div(LAMP_CELL), p.y.div(LAMP_CELL * 0.75)).fract().sub(0.5).length().mul(2);
+    const cells = mix(float(1 - LAMP_CELLS), float(1), float(1).sub(cell).max(0).pow(1.5));
+    const far = smoothstep(4, 12, positionView.z.negate());
+    if (tail && !head && !mat.map) {
+      // Unlit, a tail lamp is deep red glass over its reflector, glossy: some models' lenses were a light, matte red that
+      // drew as a flat salmon slab in the sun. The reflector's cells show through it up close.
+      const peakRed = Math.max(mat.color.r, mat.color.g, mat.color.b);
+      if (peakRed > TAIL_LENS_MAX) mat.color.multiplyScalar(TAIL_LENS_MAX / peakRed);
+      mat.roughness = Math.min(mat.roughness, 0.15);
+      mat.metalness = 0;
+      mat.colorNode = materialColor.mul(mix(mix(float(0.65), float(1.25), cells.sub(1 - LAMP_CELLS).div(LAMP_CELLS)), float(1), far));
+    }
+    // Square on it's brightest; seen edge on, about a third.
+    const facing = mix(float(0.35), float(1), normalView.dot(positionViewDirection).clamp(0, 1).pow(0.7));
+    const shape = core.mul(mix(cells, float(1 - LAMP_CELLS / 2), far)).mul(facing);
     const headGlow = vec3(HEAD_LAMP.r, HEAD_LAMP.g, HEAD_LAMP.b).mul(front.mul(levels.y).mul(HEAD_LAMP_LIT));
-    const tailGlow = vec3(TAIL_LAMP.r, TAIL_LAMP.g, TAIL_LAMP.b).mul(rear.mul(levels.y.mul(TAIL_LAMP_LIT).add(levels.z.mul(BRAKE_LAMP_LIT))));
-    mat.emissiveNode = headGlow.add(tailGlow);
+    // The red is kept deep under the tone mapping by pulling green and blue below zero (see TAIL_LAMP); a brake lamp's
+    // hottest middle runs on toward a pinkish white, as a bright red lamp does to the eye and in a photo.
+    const redLevel = levels.y.mul(TAIL_LAMP_LIT).add(levels.z.mul(BRAKE_LAMP_LIT)).mul(shape);
+    const hot = levels.z.mul(hotSpot).mul(shape).mul(BRAKE_LAMP_HOT);
+    const tailGlow = vec3(TAIL_LAMP.r, TAIL_LAMP.g, TAIL_LAMP.b).mul(redLevel).add(vec3(1, 0.35, 0.3).mul(hot)).mul(rear.mul(red));
+    const reverseGlow = vec3(REVERSE_LAMP.r, REVERSE_LAMP.g, REVERSE_LAMP.b).mul(rear.mul(white).mul(levels.w).mul(shape).mul(REVERSE_LAMP_LIT));
+    mat.emissiveNode = headGlow.add(tailGlow).add(reverseGlow);
     // A lit lamp behind see-through glass shone at a third of its strength: the glass over a burning lamp draws solid.
     if (mat.transparent) {
-      const lit = front.mul(levels.y).add(rear.mul(levels.y.add(levels.z))).clamp(0, 1);
+      const lit = front.mul(levels.y).add(rear.mul(red.mul(levels.y.add(levels.z)).add(white.mul(levels.w)))).clamp(0, 1);
       mat.opacityNode = mix((mat.opacityNode as THREE.Node<'float'> | null) ?? float(mat.opacity), float(1), lit);
     }
+    const pos = geometry.getAttribute('position');
+    const pane = glass ? geometry.getAttribute('carPane') : null;
     if (head && !this.headlamp) {
-      const pos = geometry.getAttribute('position');
-      const pane = glass ? geometry.getAttribute('carPane') : null;
       const sum = new THREE.Vector3();
       let n = 0;
       for (let i = 0; i < pos.count; i++) {
@@ -989,6 +1137,40 @@ export class CarFleet {
       }
       if (n) this.headlamp = sum.divideScalar(n);
     }
+    if (tail && box && (!this.tailLamp || !head)) {
+      // The outer cluster: the lens's outermost 35 cm (a lens shared with the reversing lamps reaches in to the plate).
+      const sum = new THREE.Vector3();
+      let n = 0;
+      let back = -Infinity;
+      const outer = box.cx + box.halfX - 0.35;
+      for (let i = 0; i < pos.count; i++) {
+        if (pos.getZ(i) < L * LAMP_FULL || pos.getX(i) < outer || (pane && pane.getX(i) >= 0)) continue;
+        sum.x += pos.getX(i);
+        sum.y += pos.getY(i);
+        back = Math.max(back, pos.getZ(i));
+        n++;
+      }
+      if (n) this.tailLamp = { at: new THREE.Vector3(sum.x / n, sum.y / n, back), size: Math.min(0.7, Math.max(box.halfX, box.halfY) * 2) };
+    }
+  }
+
+  /** The right half of a lamp lens's rear part (car frame): its middle across and up, and half its width and height. */
+  private lensBox(geometry: THREE.BufferGeometry, L: number, glass: boolean): { cx: number; cy: number; halfX: number; halfY: number } | null {
+    const pos = geometry.getAttribute('position');
+    const pane = glass ? geometry.getAttribute('carPane') : null;
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let y0 = Infinity;
+    let y1 = -Infinity;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      if (pos.getZ(i) < L * LAMP_FROM || x <= 0 || (pane && pane.getX(i) >= 0)) continue;
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, pos.getY(i));
+      y1 = Math.max(y1, pos.getY(i));
+    }
+    return x1 > x0 ? { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, halfX: (x1 - x0) / 2, halfY: (y1 - y0) / 2 } : null;
   }
 
   /** One vec4 of the per-car buffer, read per instance. */
@@ -1154,20 +1336,30 @@ export class CarFleet {
       per[o + PerCar.Door] = car.wrecked ? 0 : Math.max(0, car.door ?? 0) * DOOR_SWING;
       per[o + PerCar.Door + 1] = car.wrecked ? 0 : (car.headlamps ?? 0);
       per[o + PerCar.Door + 2] = car.wrecked ? 0 : (car.brake ?? 0);
+      per[o + PerCar.Door + 3] = car.wrecked ? 0 : (car.reverse ?? 0);
       const pk = packCrush(car.crushed ? car.crushCells : undefined, this.packed);
       per.set(pk, o + PerCar.Crush);
       for (const part of meshes) {
-        const at = part.pair ? i * 2 : i;
+        const each = 1 + (part.also?.length ?? 0);
+        const at = i * each;
         if (part.mount.kind === 'body') part.mesh.setMatrixAt(at, this.m);
         else part.mesh.setMatrixAt(at, this.wheelMatrix(part.mount.kind, part.mount.corner, car, turns));
-        if (part.pair && part.mount.kind !== 'body') part.mesh.setMatrixAt(at + 1, this.wheelMatrix(part.mount.kind, part.pair, car, turns).multiply(HALF_TURN));
+        if (part.shadowOnly) continue;
+        if (part.also && part.mount.kind !== 'body') {
+          for (let k = 0; k < part.also.length; k++) {
+            const corner = part.also[k]!;
+            const m = this.wheelMatrix(part.mount.kind, corner, car, turns);
+            // A wheel on the other side is this one turned half round (so its outer face looks out there).
+            part.mesh.setMatrixAt(at + 1 + k, corner[1] !== part.mount.corner[1] ? m.multiply(HALF_TURN) : m);
+          }
+        }
         if (car.wrecked && !car.crushed) this.c.copy(BURNT);
         else if (part.body && this.parts.length) this.c.set(paint === ORIGINAL ? this.bodyBase : paint);
         else if (part.body) this.c.set(paint === ORIGINAL ? 0xffffff : paint);
         else this.c.setRGB(1, 1, 1);
         if (car.crushed) this.c.multiplyScalar(CRUSHED_DULL);
         part.mesh.setColorAt(at, this.c);
-        if (part.pair) part.mesh.setColorAt(at + 1, this.c);
+        for (let k = 1; k < each; k++) part.mesh.setColorAt(at + k, this.c);
       }
     }
     this.drawn = n;
@@ -1176,12 +1368,12 @@ export class CarFleet {
     // arrived with the first patrol). Compiling alone uploads nothing.
     let shown = n;
     if (this.warmFrames > 0 && this.parts.length) {
-      if (meshes.every((part) => this.isDrawn(part.mesh))) this.warmFrames--;
+      if (meshes.every((part) => part.shadowOnly || this.isDrawn(part.mesh))) this.warmFrames--;
       if (n === 0) {
         this.m.makeTranslation(0, WARM_DEPTH, 0);
         for (const part of meshes) {
           part.mesh.setMatrixAt(0, this.m);
-          if (part.pair) part.mesh.setMatrixAt(1, this.m);
+          for (let k = 0; k < (part.also?.length ?? 0); k++) part.mesh.setMatrixAt(1 + k, this.m);
         }
         shown = 1;
       }
@@ -1191,7 +1383,7 @@ export class CarFleet {
     for (const id of this.rolled.keys()) if (!this.seen.has(id)) this.rolled.delete(id);
     this.perCar.needsUpdate = true;
     for (const part of meshes) {
-      part.mesh.count = part.pair ? shown * 2 : shown;
+      part.mesh.count = shown * (1 + (part.also?.length ?? 0));
       part.mesh.instanceMatrix.needsUpdate = true;
       if (part.mesh.instanceColor) part.mesh.instanceColor.needsUpdate = true;
     }

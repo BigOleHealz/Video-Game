@@ -620,7 +620,7 @@ export class Simulation {
    * returned as `applyDestroyed` returns them (the caller's views show them), landed topples' debris fields with them.
    *
    * Taken away: every cut building's collision goes and it is put back in its shared part (`colliders.include`, which
-   * makes nothing when the zone is already freed), `onPolyFree` told. What was down is kept aside in `Destruction` for
+   * makes nothing when the zone is already freed or the building's tile isn't loaded), `onPolyFree` told. What was down is kept aside in `Destruction` for
    * the next source. **A server calls `freeAllPoly()` first**, so everything stands and clients are told. Call this
    * before the colliders object is dropped: it is what empties its exclusion set.
    */
@@ -662,6 +662,11 @@ export class Simulation {
    * from then on its collision is its standing chunks alone (test: poly-handover.test.ts). One exception to the pace:
    * a vehicle's hard hit ends the hand-over of the building it hits in that tick (`finishHandoverAt`), because the car
    * goes through the hole it makes in the same tick and would meet the prism in the next.
+   *
+   * The shared parts follow per-tile residency (world/miami/residency.ts, BlockoutColliders): a building cut in a tile
+   * that isn't loaded has no prism behind it, and one whose tile is freed half way loses it. Either way the hand-over
+   * goes on at the same pace and ends by excluding the building, which makes no part of a tile that is out; the tile
+   * comes back without it. Its chunk colliders are never a tile's to free.
    *
    * The pace is the simulation's clock (`clock`, the room's tick on the server and the server's tick as a client
    * reckons it): each of its ticks allows POLY_COLLIDERS_A_TICK colliders. `stepPolyHandover()` and `applyInput` both

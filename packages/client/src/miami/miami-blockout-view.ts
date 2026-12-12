@@ -1,5 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { blockoutTiles, isMiamiHero, MASSING_FOOT, prismCap, prismRings, squareIndex, squareSize, tileCentre, type MiamiBlockout } from '@game/shared';
+import { blockoutTileBoxes } from '@game/shared/miami-blockout-physics';
+import { groundPieces } from '@game/shared/miami-ground';
+import { blockoutTiles, boxDistance2, groundFieldTouches, isMiamiHero, MASSING_FOOT, miamiBaseY, MIAMI_GROUND_FIELD, MIAMI_TILE_SLACK, prismCap, prismRings, squareIndex, tileKey, TileResidency, type MiamiBlockout, type MiamiGroundField, type TileBox } from '@game/shared';
 
 /**
  * Real Miami's blockout (docs/MIAMI-ISLAND.md, MI3, "every building as plain solid massing at its height"): the streets
@@ -8,13 +10,15 @@ import { blockoutTiles, isMiamiHero, MASSING_FOOT, prismCap, prismRings, squareI
  * towers), its roof darker and its walls darker at the foot, its sky light cut (MASSING_AO) so it doesn't fade into the haze.
  * Built in tiles over several frames, nearest the camera first (update), so crossing into range doesn't freeze a
  * frame: flat things merged per FLAT_TILES square and material, buildings per Miami tile (grid.ts: each building in
- * its shipped owner's tile, as its collider is), one draw each.
+ * its shipped owner's tile, as its collider is), one draw each. Only the tiles within a reach of the camera are kept
+ * (residency.ts, F4 #1572: the far plane and a margin; past it the far proxy, miami-far.ts, draws them), freed again
+ * once the camera is a tile's width further off.
  * A hero building (heroes.ts) gets no massing here: its own view draws it (its collider stays).
  */
 
 /** The flat layers' square (grid.ts squareIndex: tiles a side): streets, grass and sand are few triangles, so bigger squares keep their draws down. */
 const FLAT_TILES = 2;
-/** Heights over the ground (m), lowest first; the materials' polygon offsets do the rest at range. */
+/** Heights over Miami's ground (m, world/miami/ground.ts), lowest first; the materials' polygon offsets do the rest at range. */
 const GRASS_Y = 0.02;
 const SAND_Y = 0.025;
 const PAVING_Y = 0.035;
@@ -69,11 +73,14 @@ function hash(id: string): number {
   return h >>> 0;
 }
 
-interface Job {
-  x: number;
-  z: number;
+/** A tile (buildings) or square (flat layers) the view builds and frees as one. */
+interface Unit {
+  box: TileBox;
   build(): void;
 }
+
+/** Flat squares' keys are tileKey(sx, sz) offset by this, so they never meet a building tile's in one map. */
+const FLAT_KEY = 2 ** 33;
 
 /** Grows a mesh's arrays (positions, normals, uvs or colours, indices). */
 class Arrays {
@@ -101,67 +108,154 @@ class Arrays {
 
 export class MiamiBlockoutView {
   readonly group = new THREE.Group();
-  private readonly geometries: THREE.BufferGeometry[] = [];
-  private readonly jobs: Job[] = [];
+  /** Each built unit's meshes (to free it whole). */
+  private readonly built = new Map<number, THREE.Mesh[]>();
+  /** The units' builds, by key. */
+  private readonly units = new Map<number, Unit>();
+  /** Which units are wanted (built or queued) round the camera. */
+  private readonly residency: TileResidency;
+  /** Units wanted and not built yet. */
+  private readonly queue: number[] = [];
+  /** Heroes skipped in each built unit (their massing is drawn by their own views). */
+  private readonly unitHeroes = new Map<number, number>();
+  /** The unit being built now (add() files its meshes under it). */
+  private building = 0;
   /** The buildings massed together, by tile (grid.ts tileKey; tests check it against the colliders'). */
   readonly massingTiles: ReadonlyMap<number, readonly number[]>;
-  /** What's drawn (tests and the debug readout). */
+  /** What's drawn now (tests and the debug readout). */
   readonly counts = { buildings: 0, heroesSkipped: 0, streets: 0, grass: 0, sand: 0, tiles: 0, triangles: 0 };
 
   constructor(
     private readonly d: MiamiBlockout,
     private readonly materials: BlockoutMaterials,
+    /** Miami's ground heights (ground.ts): what the buildings, streets and parks stand on. */
+    private readonly field: MiamiGroundField | null = MIAMI_GROUND_FIELD,
   ) {
     this.group.name = 'miami-blockout';
-    // Buildings, by their tile (the same grouping as their colliders: blockout-physics.ts).
+    const boxes = new Map<number, TileBox>();
+    // Buildings, by their tile (the same grouping and boxes as their colliders: blockout-physics.ts).
     this.massingTiles = blockoutTiles(d);
-    for (const [key, buildings] of this.massingTiles) this.jobs.push({ ...tileCentre(key), build: () => this.massing(buildings) });
-    // Streets (each segment to the tile of its middle) and land use (each polygon to its first vertex's), by flat tile.
-    const flat = new Map<string, { segments: [number, number][]; uses: number[] }>();
+    const tileBoxes = blockoutTileBoxes(d);
+    for (const [key, buildings] of this.massingTiles) {
+      boxes.set(key, tileBoxes.get(key)!);
+      this.units.set(key, { box: tileBoxes.get(key)!, build: () => this.massing(buildings) });
+    }
+    // Streets (each segment to the square of its middle) and land use (each polygon to its first vertex's), by flat
+    // square, its box what it holds (a park or a street can run past the square's edge).
+    const flat = new Map<number, { segments: [number, number][]; uses: number[]; box: TileBox }>();
     const at = (x: number, z: number) => {
-      const key = `${squareIndex(x, FLAT_TILES)},${squareIndex(z, FLAT_TILES)}`;
-      return flat.get(key) ?? flat.set(key, { segments: [], uses: [] }).get(key)!;
+      const key = FLAT_KEY + tileKey(squareIndex(x, FLAT_TILES), squareIndex(z, FLAT_TILES));
+      return flat.get(key) ?? flat.set(key, { segments: [], uses: [], box: { west: Infinity, east: -Infinity, north: Infinity, south: -Infinity } }).get(key)!;
+    };
+    const grow = (b: TileBox, x: number, z: number) => {
+      b.west = Math.min(b.west, x);
+      b.east = Math.max(b.east, x);
+      b.north = Math.min(b.north, z);
+      b.south = Math.max(b.south, z);
     };
     for (let s = 0; s < d.streetKind.length; s++) {
-      for (let p = d.streetStart[s]!; p + 1 < d.streetStart[s + 1]!; p++) at((d.streetXz[p * 2]! + d.streetXz[p * 2 + 2]!) / 2, (d.streetXz[p * 2 + 1]! + d.streetXz[p * 2 + 3]!) / 2).segments.push([s, p]);
+      for (let p = d.streetStart[s]!; p + 1 < d.streetStart[s + 1]!; p++) {
+        const sq = at((d.streetXz[p * 2]! + d.streetXz[p * 2 + 2]!) / 2, (d.streetXz[p * 2 + 1]! + d.streetXz[p * 2 + 3]!) / 2);
+        sq.segments.push([s, p]);
+        grow(sq.box, d.streetXz[p * 2]!, d.streetXz[p * 2 + 1]!);
+        grow(sq.box, d.streetXz[p * 2 + 2]!, d.streetXz[p * 2 + 3]!);
+      }
     }
     for (let u = 0; u < d.useKind.length; u++) {
       const v = d.useRingStart[d.useRing[u]!]!;
-      at(d.useXz[v * 2]!, d.useXz[v * 2 + 1]!).uses.push(u);
+      const sq = at(d.useXz[v * 2]!, d.useXz[v * 2 + 1]!);
+      sq.uses.push(u);
+      for (let k = d.useRingStart[d.useRing[u]!]!; k < d.useRingStart[d.useRing[u]! + 1]!; k++) grow(sq.box, d.useXz[k * 2]!, d.useXz[k * 2 + 1]!);
     }
     this.counts.streets = d.streetKind.length;
-    for (const [key, tile] of flat) {
-      const [tx, tz] = key.split(',').map(Number) as [number, number];
-      const size = squareSize(FLAT_TILES);
-      this.jobs.push({ x: (tx + 0.5) * size, z: (tz + 0.5) * size, build: () => this.flat(tile.segments, tile.uses) });
+    for (const [key, sq] of flat) {
+      boxes.set(key, sq.box);
+      this.units.set(key, { box: sq.box, build: () => this.flat(sq.segments, sq.uses) });
     }
+    this.residency = new TileResidency(boxes);
   }
 
-  /** Tiles still to build. */
+  /** Units wanted and not built yet. */
   get pending(): number {
-    return this.jobs.length;
+    return this.queue.length;
   }
 
-  /** Builds tiles nearest (x, z) first, for up to BUILD_BUDGET ms (at least one). */
-  update(x: number, z: number, budget = BUILD_BUDGET): void {
-    if (!this.jobs.length) return;
+  /** Units (building tiles and flat squares) it has in all. */
+  get size(): number {
+    return this.units.size;
+  }
+
+  /** Units built now. */
+  get loaded(): number {
+    return this.built.size;
+  }
+
+  /** Whether a unit (a building tile's key) is built. */
+  has(key: number): boolean {
+    return this.built.has(key);
+  }
+
+  /**
+   * Takes the units within `reach` m of (x, z), frees those past `free` m, and builds the wanted ones nearest first for
+   * up to `budget` ms (at least one).
+   */
+  update(x: number, z: number, budget = BUILD_BUDGET, reach = Infinity, free = reach + MIAMI_TILE_SLACK): void {
+    const at = [{ x, z }];
+    for (const key of this.residency.drop(at, free)) this.free(key);
+    const wanted = this.residency.want(at, reach);
+    if (wanted.length) {
+      for (const key of wanted) {
+        this.residency.add(key);
+        this.queue.push(key);
+      }
+    }
+    if (!this.queue.length) return;
+    // Nearest first (the camera moves: sorted again each frame there's work, a few hundred at most).
+    this.queue.sort((a, b) => boxDistance2(this.units.get(b)!.box, x, z) - boxDistance2(this.units.get(a)!.box, x, z));
     const start = performance.now();
-    this.jobs.sort((a, b) => Math.hypot(b.x - x, b.z - z) - Math.hypot(a.x - x, a.z - z));
-    do this.jobs.pop()!.build();
-    while (this.jobs.length && performance.now() - start < budget);
+    do this.buildUnit(this.queue.pop()!);
+    while (this.queue.length && performance.now() - start < budget);
   }
 
-  /** Builds every tile now (tests). */
+  /** Builds every unit now (tests, and the draw gate's whole-Miami view). */
   buildAll(): void {
-    while (this.jobs.length) this.jobs.pop()!.build();
+    for (const key of this.residency.want([], Infinity)) {
+      this.residency.add(key);
+      this.queue.push(key);
+    }
+    while (this.queue.length) this.buildUnit(this.queue.pop()!);
   }
 
-  private add(g: THREE.BufferGeometry, material: THREE.Material, name: string, shadows: boolean): void {
+  private buildUnit(key: number): void {
+    this.building = key;
+    this.built.set(key, []);
+    this.units.get(key)!.build();
+  }
+
+  /** Frees a unit: its meshes and their geometry, and its counts. */
+  private free(key: number): void {
+    this.residency.remove(key);
+    const q = this.queue.indexOf(key);
+    if (q >= 0) this.queue.splice(q, 1);
+    const meshes = this.built.get(key);
+    if (!meshes) return;
+    for (const m of meshes) {
+      m.removeFromParent();
+      this.counts.tiles--;
+      this.counts.triangles -= m.geometry.index!.count / 3;
+      this.counts.buildings -= (m.userData.buildings as number | undefined) ?? 0;
+      m.geometry.dispose();
+    }
+    this.counts.heroesSkipped -= this.unitHeroes.get(key) ?? 0;
+    this.unitHeroes.delete(key);
+    this.built.delete(key);
+  }
+
+  private add(g: THREE.BufferGeometry, material: THREE.Material, name: string, shadows: boolean): THREE.Mesh | null {
     if (!g.index?.count) {
       g.dispose();
-      return;
+      return null;
     }
-    this.geometries.push(g);
     const mesh = new THREE.Mesh(g, material);
     mesh.name = name;
     mesh.receiveShadow = true;
@@ -169,8 +263,10 @@ export class MiamiBlockoutView {
     mesh.matrixAutoUpdate = false;
     mesh.updateMatrix();
     this.group.add(mesh);
+    this.built.get(this.building)!.push(mesh);
     this.counts.tiles++;
     this.counts.triangles += g.index.count / 3;
+    return mesh;
   }
 
   /** One tile's buildings: walls (flat-shaded, four vertices an edge), roofs, and the underside of a raised part. */
@@ -178,25 +274,29 @@ export class MiamiBlockoutView {
     const d = this.d;
     const a = new Arrays();
     const colour = new THREE.Color();
+    let [massed, heroes] = [0, 0];
     for (const b of buildings) {
       const id = d.ids[b]!;
       if (isMiamiHero(id)) {
-        this.counts.heroesSkipped++;
+        heroes++;
         continue;
       }
-      this.counts.buildings++;
+      massed++;
       let tallest = 0;
       for (let p = d.buildingPrism[b]!; p < d.buildingPrism[b + 1]!; p++) tallest = Math.max(tallest, d.prismTop[p]!);
       const tone = massingTone(id, tallest);
+      // Its base on Miami's ground (ground.ts miamiBaseY): the prisms' heights are over it, as its collider's are.
+      const base = miamiBaseY(d, b, this.field);
       for (let p = d.buildingPrism[b]!; p < d.buildingPrism[b + 1]!; p++) {
         const raised = d.prismBottom[p]! > 0;
-        const bottom = raised ? d.prismBottom[p]! : MASSING_FOOT;
-        const top = d.prismTop[p]!;
+        const above = raised ? d.prismBottom[p]! : MASSING_FOOT;
+        const bottom = base + above;
+        const top = base + d.prismTop[p]!;
         const rings = prismRings(d, p);
         // Each ring's walls, facing out (the outline counter-clockwise, holes clockwise, as prismCap winds them).
         const cap = prismCap(rings);
-        const foot = colour.copy(tone).multiplyScalar(wallShade(bottom)).toArray();
-        const head = colour.copy(tone).multiplyScalar(wallShade(top)).toArray();
+        const foot = colour.copy(tone).multiplyScalar(wallShade(above)).toArray();
+        const head = colour.copy(tone).multiplyScalar(wallShade(d.prismTop[p]!)).toArray();
         rings.forEach((ring, k) => {
           let area = 0;
           for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) area += ring[j]![0] * ring[i]![1] - ring[i]![0] * ring[j]![1];
@@ -232,7 +332,14 @@ export class MiamiBlockoutView {
         }
       }
     }
-    this.add(a.geometry('color'), this.materials.massing, 'miami-massing', true);
+    // (The tile's counts are kept by unit, so freeing it takes them off: free.)
+    const mesh = this.add(a.geometry('color'), this.materials.massing, 'miami-massing', true);
+    this.counts.heroesSkipped += heroes;
+    if (heroes) this.unitHeroes.set(this.building, heroes);
+    if (mesh) {
+      this.counts.buildings += massed;
+      mesh.userData.buildings = massed;
+    }
   }
 
   /** One flat tile: its street segments (asphalt, paving) and its land use (grass, sand). */
@@ -249,6 +356,14 @@ export class MiamiBlockoutView {
       const [l0x, l0z] = offset(d.streetXz, p, first, last, w);
       const [l1x, l1z] = offset(d.streetXz, p + 1, first, last, w);
       const [ax, az, bx, bz] = [d.streetXz[p * 2]!, d.streetXz[p * 2 + 1]!, d.streetXz[p * 2 + 2]!, d.streetXz[p * 2 + 3]!];
+      const quad: [number, number][] = [[ax + l0x, az + l0z], [ax - l0x, az - l0z], [bx - l1x, bz - l1z], [bx + l1x, bz + l1z]];
+      if (this.onField(quad)) {
+        // Over height data: its two triangles laid on the ground, cut along the samples.
+        const [q0, q1, q2, q3] = quad as [[number, number], [number, number], [number, number], [number, number]];
+        this.onGround(out, [q0, q1, q2], y, false);
+        this.onGround(out, [q0, q2, q3], y, false);
+        continue;
+      }
       const v0 = out.vertices;
       out.pos.push(ax + l0x, y, az + l0z, ax - l0x, y, az - l0z, bx - l1x, y, bz - l1z, bx + l1x, y, bz + l1z);
       out.uv.push(ax + l0x, -(az + l0z), ax - l0x, -(az - l0z), bx - l1x, -(bz - l1z), bx + l1x, -(bz + l1z));
@@ -268,6 +383,13 @@ export class MiamiBlockoutView {
         rings.push(ring);
       }
       const tris = THREE.ShapeUtils.triangulateShape(rings[0]!, rings.slice(1));
+      const flat = rings.flat();
+      if (this.onField(flat.map((v) => [v.x, v.y]))) {
+        // Over height data: each triangle laid on the ground, cut along the samples.
+        for (const t of tris) this.onGround(out, [t[0]!, t[1]!, t[2]!].map((i) => [flat[i]!.x, flat[i]!.y] as [number, number]), y, isSand);
+        this.counts[isSand ? 'sand' : 'grass']++;
+        continue;
+      }
       const v0 = out.vertices;
       for (const v of rings.flat()) {
         out.pos.push(v.x, y, v.y);
@@ -294,11 +416,41 @@ export class MiamiBlockoutView {
     this.add(sand.geometry('shore'), this.materials.sand, 'miami-sand', false);
   }
 
+  /** Whether any of the field's height data lies under these points' box. */
+  private onField(pts: readonly (readonly [number, number])[]): boolean {
+    if (!this.field) return false;
+    let [w, e, n, s] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (const [x, z] of pts) [w, e, n, s] = [Math.min(w, x), Math.max(e, x), Math.min(n, z), Math.max(s, z)];
+    return groundFieldTouches(this.field, w, e, n, s);
+  }
+
+  /** A flat triangle laid on Miami's ground `lift` m up, cut along its height samples, facing up (sand: shore attributes). */
+  private onGround(out: Arrays, tri: readonly (readonly [number, number])[], lift: number, sand: boolean): void {
+    groundPieces(this.field, tri, (pts, ys) => {
+      const v0 = out.vertices;
+      pts.forEach(([x, z], k) => {
+        out.pos.push(x, ys[k]! + lift, z);
+        out.nrm.push(0, 1, 0);
+        out.uv.push(x, -z);
+        if (sand) {
+          out.col.push(1.0 * 0.98, 0.88 * 0.98, 0.7 * 0.98);
+          out.wet.push(0);
+        }
+      });
+      // Up-facing: (b - a) x (c - a) has +y when the turn is clockwise with x right and z up.
+      const [a, b, c] = [pts[0]!, pts[1]!, pts[2]!];
+      const up = (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]) >= 0;
+      for (let k = 1; k + 1 < pts.length; k++) out.idx.push(v0, up ? v0 + k : v0 + k + 1, up ? v0 + k + 1 : v0 + k);
+    });
+  }
+
   dispose(): void {
     this.group.removeFromParent();
-    for (const g of this.geometries) g.dispose();
-    this.geometries.length = 0;
-    this.jobs.length = 0;
+    for (const meshes of this.built.values()) for (const m of meshes) m.geometry.dispose();
+    this.built.clear();
+    this.unitHeroes.clear();
+    this.queue.length = 0;
+    this.residency.clear();
   }
 }
 

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { relative, sep } from 'node:path';
 import type { AudioManifest } from './audio';
 import type { MenuManifest } from './menu';
+import type { MiamiTableEntry } from '../../../packages/shared/src/world/miami/tables';
 
 /** Asset ids are the source path under assets/models without the extension, with forward slashes. */
 export function assetId(modelsRoot: string, file: string): string {
@@ -97,6 +98,8 @@ export interface Manifest {
   menu?: MenuManifest;
   /** Equirectangular HDR environments for interior lighting by name (assets/environments), as built file names. */
   environments?: Record<string, string>;
+  /** Real Miami's data tables by id (`miami/ground`, ...): tools/assets/src/miami/, read by shared/world/miami/tables.ts. */
+  miami?: Record<string, MiamiTableEntry>;
 }
 
 export const MATERIAL_SIZES = [1024, 512] as const;

@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { BLAST_CHUNK_RADIUS, BlockoutColliders, CITY_WITH_BASE, initPhysics, POLY_INDEX, polyOfChunk, TICK_DT, type RebuildMessage } from '@game/shared';
+import { BLAST_CHUNK_RADIUS, CITY_WITH_BASE, initPhysics, POLY_INDEX, polyOfChunk, TICK_DT, type RebuildMessage } from '@game/shared';
+import { BlockoutColliders, blockoutColliderParts } from '@game/shared/miami-blockout-physics';
 import { POLY_SWEEP_TICKS } from './miami-zone';
 import { facade, MIAMI, outside, polyAt, polyIndex, SOURCE, wakeAt } from './miami-poly-util';
 import { Room } from './room';
@@ -51,7 +52,11 @@ describe("the zone owns Miami's polygon destruction", () => {
     expect(room.miami.polyState).toEqual({ given: true, excluded: 0 });
     for (let i = 0; i < 1500 && !room.miami.filled; i++) room.step();
     const meshes = physics.zoneMeshCount('miami');
-    expect(meshes).toBe(new BlockoutColliders(MIAMI).meshCount);
+    // Every part of the tiles loaded round the visitor (per-tile residency, F4 #1572), and not all of Miami's.
+    const loaded = new Set((room.miami as unknown as { colliders: BlockoutColliders }).colliders.loadedTiles().map((t) => t.key));
+    expect(loaded.size).toBeGreaterThan(0);
+    expect(meshes).toBe(blockoutColliderParts(MIAMI).filter((part) => loaded.has(part.tile)).length);
+    expect(meshes).toBeLessThan(new BlockoutColliders(MIAMI).meshCount);
 
     // A rocket on its wall, another on the tower's: both cut, both damaged.
     const fell = hit(room, TURNED);
@@ -95,6 +100,71 @@ describe("the zone owns Miami's polygon destruction", () => {
     room.removePlayer(again);
     room.dispose();
   }, 120_000);
+
+  it("keeps a damaged building's own colliders when its tile is freed, and brings the tile back without it (F4 #1572)", async () => {
+    const room = new Room(CITY_WITH_BASE, quiet);
+    const physics = room.sim.physics;
+    const idle = physics.colliderCount;
+    const b = polyAt(TURNED);
+    const visitor = await wakeAt(room, b);
+    for (let i = 0; i < 1500 && !room.miami.filled; i++) room.step();
+    const colliders = (room.miami as unknown as { colliders: BlockoutColliders }).colliders;
+    const parts = blockoutColliderParts(MIAMI).filter((part) => part.buildings.includes(b));
+    const tile = parts[0]!.tile;
+    const partsIn = (): number => parts.filter((part) => physics.hasZoneMesh('miami', part.key)).length;
+    expect(colliders.tileLoaded(tile)).toBe(true);
+    expect(partsIn()).toBe(parts.length);
+    // A rocket opens its wall; its chunks' colliders go in and it leaves its shared parts.
+    const wall = outside(b, 0.3, 1.5);
+    const f = facade(b);
+    const through = () => physics.raycast(wall.x + f.nx * 2, wall.y, wall.z + f.nz * 2, -f.nx, 0, -f.nz, 4);
+    expect(through()).not.toBeNull();
+    expect(hit(room, TURNED).length).toBeGreaterThan(0);
+    for (let i = 0; i < 12; i++) room.step();
+    expect(room.sim.polyPending).toBe(0);
+    expect(colliders.excluded(b)).toBe(true);
+    expect(through()).toBeNull();
+    const cut = room.sim.destruction.polyCounts.tables;
+    const own = (): number => physics.colliderCount - physics.zoneBuilt('miami') - physics.zoneMeshCount('miami');
+    const chunks = own();
+    expect(chunks).toBeGreaterThan(idle);
+
+    // The visitor goes to Ocean Drive, kilometres off and still in Miami: the zone stays awake and frees Brickell's tiles.
+    await room.prepareStart('ocean-drive');
+    const ocean = room.startAt('ocean-drive')!;
+    room.sim.setPlayer(visitor, { ...room.sim.players.get(visitor)!, x: ocean.x, y: ocean.y, z: ocean.z, vx: 0, vz: 0 });
+    for (let i = 0; i < 600 && colliders.tileLoaded(tile); i++) room.step();
+    for (let i = 0; i < 600 && !room.miami.filled; i++) room.step();
+    expect(room.miami.active).toBe(true);
+    expect(colliders.tileLoaded(tile)).toBe(false);
+    expect(partsIn()).toBe(0);
+    // The damage is the server's until the rebuild or the sleep: the tables, the exclusion and the chunks' colliders stay.
+    expect(room.sim.destruction.polyCounts.tables).toBe(cut);
+    expect(room.miami.polyState.excluded).toBe(cut);
+    expect(own()).toBe(chunks);
+    expect(room.rebuilds.polyDamaged).toBeGreaterThan(0);
+
+    // Back at the building: its tile's parts are made again without it, so the hole is still a hole and the wall
+    // beside it is still its chunks.
+    const back = outside(b, 25);
+    room.sim.setPlayer(visitor, { ...room.sim.players.get(visitor)!, x: back.x, y: 0, z: back.z, vx: 0, vz: 0 });
+    for (let i = 0; i < 5; i++) room.step();
+    for (let i = 0; i < 1500 && !room.miami.filled; i++) room.step();
+    expect(colliders.tileLoaded(tile)).toBe(true);
+    expect(colliders.excluded(b)).toBe(true);
+    expect(partsIn()).toBe(parts.filter((part) => part.buildings.length > 1).length);
+    expect(through()).toBeNull();
+    expect(own()).toBe(chunks);
+
+    // The zone's sleep takes everything down, as ever.
+    room.removePlayer(visitor);
+    for (let i = 0; i < LINGER_TICKS + 2; i++) room.step();
+    expect(room.miami.active).toBe(false);
+    expect(room.miami.polyState).toEqual({ given: false, excluded: 0 });
+    expect(room.sim.destruction.polyCounts).toEqual(zeros);
+    expect(physics.colliderCount).toBe(idle);
+    room.dispose();
+  }, 180_000);
 
   it('dispose with buildings damaged and one toppling leaks nothing', async () => {
     const room = new Room(CITY_WITH_BASE, quiet);
