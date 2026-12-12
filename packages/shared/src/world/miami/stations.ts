@@ -41,7 +41,7 @@ export interface MiamiStation {
   z: number;
   /** rotation.y of the stand: its hut front (-z) to the sea. */
   yaw: number;
-  /** Scale of the stand (1 as built: a 4.1 by 4.3 m stand, deck 2.27 m up; the 10th Street hut is twice the others'). */
+  /** Scale of the stand (1 as built: a 4.1 by 4.3 m stand, deck 2.27 m up; 1.15 at 10th Street, whose OSM hut is twice the others' area). */
   scale: number;
   paint: MiamiStationPaint;
   /** Where the paint comes from: the facade record's colours, or our own pick (no colours in the record). */

@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { float, mix, mx_noise_float, positionWorld, texture, uniform, vec3 } from 'three/tsl';
+import { floor, float, fract, mix, sin, mx_noise_float, positionWorld, step, texture, uniform, uv, vec3 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { miamiGroundY } from '@game/shared';
 import { OCEAN_RESCUE_HQ, stationWorld } from '@game/shared/miami-stations';
@@ -136,9 +136,27 @@ export class RescueHqView {
       coloured(strip(top, L.top - 0.08, L.top, 0.05), Q.trim),
       coloured(cap(top, L.top), 0xd9d3c6),
     ];
+    // A low concrete plinth round the foot, the landward door under a Streamline eyebrow canopy.
+    const plinth = stadium(Q.length + 0.5, Q.depth + 0.5, 0, arc);
+    solid.push(coloured(strip(plinth, -0.2, 0.3), 0xbdb7ab), coloured(cap(plinth, 0.3), 0xc9c3b7));
+    const door = new THREE.PlaneGeometry(2.6, 2.45);
+    door.translate(0, 0.3 + 1.225, Q.depth / 2 + 0.03);
+    solid.push(coloured(door, Q.trim));
+    const canopy = new THREE.BoxGeometry(4.2, 0.14, 1.3);
+    canopy.translate(0, 3.0, Q.depth / 2 + 0.65);
+    solid.push(coloured(canopy, Q.wall));
     const wall = mergeGeometries(solid.map((g) => (g.index ? g.toNonIndexed() : g)));
     for (const g of solid) g.dispose();
-    const glass = mergeGeometries([strip(ring, win.y0, win.y1, 0.01, sea.from, sea.to), strip(top, Q.parapet + 0.35, L.top - 0.3, 0.01, topSea.from, topSea.to)]);
+    // Portholes either side of the door on the landward wall, at the ribbon's height (uvs past the mullions' reach).
+    const portholes = [-6.2, -4.4, -2.6, 2.6, 4.4, 6.2].map((x) => {
+      const g = new THREE.CircleGeometry(0.42, 20);
+      g.translate(x, (win.y0 + win.y1) / 2, Q.depth / 2 + 0.02);
+      const uvs = g.getAttribute('uv');
+      for (let i = 0; i < uvs.count; i++) uvs.setXY(i, 0.5, 0.5);
+      return g.toNonIndexed();
+    });
+    const glass = mergeGeometries([strip(ring, win.y0, win.y1, 0.01, sea.from, sea.to).toNonIndexed(), strip(top, Q.parapet + 0.35, L.top - 0.3, 0.01, topSea.from, topSea.to).toNonIndexed(), ...portholes]);
+    for (const g of portholes) g.dispose();
     const place = new THREE.Matrix4();
     const w = stationWorld(Q);
     place.compose(new THREE.Vector3(w.x, miamiGroundY(w.x, w.z), w.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Q.yaw), new THREE.Vector3(1, 1, 1));
@@ -146,9 +164,20 @@ export class RescueHqView {
     const stucco = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.88, metalness: 0, name: 'miami-hq-stucco' });
     // Stucco: a faint mottle over a few metres, so the white doesn't read as a flat card.
     stucco.colorNode = vec3(1, 1, 1).mul(mix(float(0.92), float(1.0), mx_noise_float(positionWorld.mul(0.7)).mul(0.5).add(0.5)));
-    const glazing = new THREE.MeshStandardNodeMaterial({ color: 0x1b262c, roughness: 0.12, metalness: 0.55, name: 'miami-hq-glass' });
-    // A faint warm light inside after dark.
-    glazing.emissiveNode = vec3(1.0, 0.82, 0.55).mul(this.night.mul(0.35));
+    const glazing = new THREE.MeshStandardNodeMaterial({ roughness: 0.12, metalness: 0.55, name: 'miami-hq-glass' });
+    // Steel-framed panes: a mullion every 1.5 m along the ribbon (its uv runs in metres) and a transom a third of the way
+    // up, in the trim's colour and matt.
+    const u = uv();
+    const ribbon = win.y1 - win.y0;
+    const frame = step(0.93, fract(u.x.div(1.5))).max(step(0.94, fract(u.y.sub(win.y0).div(ribbon).add(0.03)))).max(step(u.y.sub(win.y0).div(ribbon).sub(0.35).abs(), 0.025));
+    const trim = new THREE.Color(Q.trim);
+    glazing.colorNode = mix(vec3(0.106, 0.149, 0.172), vec3(trim.r, trim.g, trim.b), frame);
+    glazing.roughnessNode = mix(float(0.12), float(0.7), frame);
+    glazing.metalnessNode = mix(float(0.55), float(0.2), frame);
+    // A faint warm light inside after dark, behind the glass only (the frames stay dark), and not in every bay: a station
+    // staffed at night has a few rooms lit, so about a third of the 1.5 m bays stay dim.
+    const lit = step(0.35, fract(sin(floor(u.x.div(1.5)).mul(12.9898)).mul(43758.5453)));
+    glazing.emissiveNode = vec3(1.0, 0.82, 0.55).mul(this.night.mul(0.2)).mul(float(1).sub(frame)).mul(mix(float(0.15), float(1), lit));
     this.add(wall, stucco, place, 'miami-hq-walls', true);
     this.add(glass, glazing, place, 'miami-hq-glass', false);
 
@@ -159,7 +188,7 @@ export class RescueHqView {
       // A plane faces +z; the seaward face is -z: turned round, stood just proud of the wall.
       sign.rotateY(Math.PI);
       sign.translate(0, 4.15, -Q.depth / 2 - 0.04);
-      const letters = new THREE.MeshStandardNodeMaterial({ transparent: true, alphaTest: 0.4, roughness: 0.7, metalness: 0, name: 'miami-hq-letters' });
+      const letters = new THREE.MeshStandardNodeMaterial({ alphaTest: 0.4, roughness: 0.7, metalness: 0, name: 'miami-hq-letters' });
       letters.colorNode = texture(tex).rgb;
       letters.opacityNode = texture(tex).a;
       letters.emissiveNode = vec3(0.95, 0.92, 0.85).mul(this.night.mul(0.45));
