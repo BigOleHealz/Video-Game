@@ -14,6 +14,7 @@ Builds `assets/miami/` and `docs/miami/approximations.md` for the real-Miami are
 | 8 | `src/hero-footprints.ts` (`pnpm --filter @game/miami hero-footprints`) | `assets/miami/buildings.json` and `MIAMI_HEROES` | `assets/miami/hero-footprints.json` (the hero hotels' footprints the client reads; run after steps 4 or 5 or a new hero; `src/facades.test.ts` fails while it is stale) |
 | 9 | `py/codex_civic.py` | Codex lane A civic drops via `codex_sources` (git blobs of `codex/miami-specs-6a`, which builds on 5a; 6a photo files are deltas and are layered over 5a, the 6a site-controls table is read as `siteControls`; add a newer branch to `LANES` and re-run) | `assets/miami/civic.json`; merges 20 civic rows into `landmarks.json` and `landmark` into `buildings.json` (a full `landmarks.py`/`build.py` run does the same through `civic.json`); a Phase notes block in `docs/miami/approximations.md` |
 | grid | `py/grid.py` | `assets/miami/buildings.json` | stamps each building's `owner` point (area centroid, or a point inside the footprint) and 64 m `cell` (F1, #1569); build.py and `handfix.py apply` do the same. `--check` fails on stale stamps |
+| 9 | `py/crossings.py` (then `py/crossings_bake.py`, which it runs) | `py/crossings-manifest.json`, `assets/miami/streets.json`, NOAA 2021 LiDAR (classes 17 and 2), the packet's deck controls; the bake reads the lands in `coast-data.ts` | `assets/miami/crossings.json` (MI4 decks), then `sections`/`road` in it and `packages/shared/src/world/miami/crossings-data.ts` (runtime copy + seawall landings, #1570) |
 | move | `py/reframe.py` | the committed data and its recorded `miamiOrigin` | shifts every world coordinate in `assets/miami/` and `py/handfix.json` to `frame.MIAMI_ORIGIN`, in place (then re-run steps 6 and 7). A move is whole 256 m tiles each way. |
 | check | `py/county_check.py` | the packet's county footprints and heights | a report outside the repo (`/mnt/project-files/miami-island/mi0/county-crosscheck.md`) |
 
@@ -30,6 +31,8 @@ python3 handfix.py apply                # patch the shipped files without a full
 python3 coast.py                        # Miami lands -> shared coast-data.ts; also lists buildings and streets over water; --plot out.png draws it
 python3 grid.py                         # owner points + cells into buildings.json (build.py does it too); --check to verify
 python3 blockout.py                     # MI3 blockout -> shared blockout-data.ts + tiles/index.json (run after coast.py); --check to verify
+python3 crossings.py                    # MI4 decks (needs the LiDAR cache); runs crossings_bake.py
+python3 crossings_bake.py               # re-bake game heights + landings only (after coast.py or a manifest tweak), no network
 python3 county_check.py                 # optional, local report
 python3 lidar.py spot                   # optional: the method against the packet's LiDAR controls
 cd ../../.. && pnpm test -- tools/miami # spot checks, register coverage, appearance vs status, rights
@@ -60,6 +63,8 @@ The LiDAR pass reads each needed tile whole (classes 2 and 6 kept) and caches it
 New drop (e.g. 6a): `git fetch origin 'refs/heads/codex/*:refs/remotes/origin/codex/*'`, add the branch to `LANES`, run the script, run `pnpm exec vitest run tools/miami`. County-derived values are dropped and counted; photos never ship.
 
 Lane c tables are packet-local metres (no world coordinates), so a `MIAMI_ORIGIN` move never touches them; only `water/bathymetry.json`'s `originWorld` is in `reframe.py`'s `FILES`. A dataset whose rows cite a county source is dropped row by row (counts in `water/sources.json`); FDOT values stay. New 7c drop: add its branch to `LANES['c']`, fetch, run `python3 codex_water.py`, then `pnpm exec vitest run tools/miami`.
+
+**Crossings (`py/crossings.py`, `py/crossings_bake.py`, MI4 + #1570):** `crossings.py` measures each carriageway in the manifest (OSM plan, LiDAR deck every 5 m, packet controls kept as `s` + height only). `crossings_bake.py` is pure and offline: sections by CUSP land (segment midpoints, water gaps under 30 m joined), twin carriageways moved apart until their decks meet barrier to barrier (`shift`), the game road where it differs from the measured deck (samples steeper than 8% from both neighbours dropped, eased on land to the flat street at ≤ 4%, open ends on land ramped down at ≤ 7.9%, ends joined end to end at one height, then a design pass that lays the whole profile on AASHTO vertical curves under 7.8%, numpy), and the coast edges each deck lands on (no wall where the soffit is under 2.5 m over the seawall top, parapet without the vehicle rail up to 20.85 m). Deterministic; `pnpm exec vitest run packages/shared/src/world/miami/crossings.test.ts` checks it against the controls, the coast and a drive test.
 
 ## Shipping a table to the game (#1551)
 

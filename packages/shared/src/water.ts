@@ -782,9 +782,10 @@ const COAST_WALLS = new WeakMap<readonly Land[], Map<Land, { ring: Land['outline
 /**
  * Which edges of a zone's outlined land (real Miami's) carry a seawall, by edge (coast-grid.ts numbering: edge i ends at
  * vertex i): 1 where the water is a metre out from its middle, 0 where another land is (a beach, a neighbouring land)
- * or the Miami sea's own wall stands (the land runs on past it). Beaches (sand) have none. Worked out once per lands
+ * or the Miami sea's own wall stands (the land runs on past it), and where a crossing's road lands (Land.seawallGaps:
+ * 0, or 2 for the parapet without its rail under a deck). Beaches (sand) have none. Worked out once per lands
  * array and land: physics.ts builds the walls from it and nearestShore climbs and vaults over them. (Again if the land's
- * outline changes: Miami's stand-in hulls give way to their rings all at once, lands.ts provideMiamiCoast.)
+ * outline changes: Miami's stand-in hulls give way to their rings all at once, coast-provide.ts provideMiamiCoast.)
  */
 export function coastWalls(lands: readonly Land[], land: Land): Uint8Array {
   let byLand = COAST_WALLS.get(lands);
@@ -800,7 +801,11 @@ export function coastWalls(lands: readonly Land[], land: Land): Uint8Array {
       const pz = (g.az[i]! + g.bz[i]!) / 2 + g.nzs[i]!;
       if (!inAnyRect(SEA_BOUNDS, px, pz)) continue;
       if (lands.some((o) => o !== land && insideLand(o, px, pz))) continue;
-      walls[i] = 1;
+      // Where a crossing lands (Land.seawallGaps): no wall where its road comes down onto the land, the parapet
+      // without its rail where a deck passes over it.
+      const gap = land.seawallGaps?.get(i);
+      if (gap === 0) continue;
+      walls[i] = gap ?? 1;
     }
   }
   byLand.set(land, { ring: land.outline, walls });
@@ -823,7 +828,7 @@ export function nearestShore(lands: readonly Land[], x: number, z: number, reach
     // A zone's outlined land (real Miami's): the nearest walled edge of its coast, its normal any way round.
     if (land.outline && land.zone) {
       const walls = coastWalls(lands, land);
-      const hit = coastEdgeNear(coastGrid(land.outline), x, z, Math.min(reach, COAST_EXACT), (i) => walls[i] === 1);
+      const hit = coastEdgeNear(coastGrid(land.outline), x, z, Math.min(reach, COAST_EXACT), (i) => walls[i] !== 0);
       if (hit && (!best || Math.abs(hit.distance) < Math.abs(best.distance))) best = { land, side: axisSide(hit.nx, hit.nz), nx: hit.nx, nz: hit.nz, distance: hit.distance };
       continue;
     }

@@ -8,6 +8,8 @@
     "./miami-blockout-physics": "./src/world/miami/blockout-physics.ts",
     "./miami-coast": "./src/world/miami/coast-data.ts",
     "./miami-heroes": "./src/world/miami/hero-solids.ts",
+    "./miami-crossings": "./src/world/miami/crossings-data.ts",
+    "./miami-crossings-code": "./src/world/miami/crossings-code.ts",
     "./miami-tables": "./src/world/miami/tables-entry.ts",
     "./miami-ground": "./src/world/miami/ground-mesh.ts"
   },

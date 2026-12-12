@@ -57,6 +57,37 @@ describe('supercars at the place links', () => {
     expect(Math.hypot(v.x - s.x, v.z - s.z)).toBeLessThan(2);
   });
 
+  it('comes back for someone waiting at its spot (regression: wrecked at a Miami bridge end, never back while they waited)', () => {
+    const room = new Room(CITY_WITH_BASE);
+    const s = spots[0]!;
+    const a = room.addPlayer();
+    room.sim.setPlayer(a.id, { ...room.sim.players.get(a.id)!, x: s.x + 6, z: s.z });
+    room.sim.setVehicle({ ...room.sim.vehicles.get(s.id)!, x: s.x + 400, z: s.z + 400 });
+    for (let t = 0; t < (SHOWROOM_RETURN_SECONDS + 5) * 30; t++) room.step();
+    const v = room.sim.vehicles.get(s.id)!;
+    expect(Math.hypot(v.x - s.x, v.z - s.z)).toBeLessThan(2);
+  });
+
+  it('is back at once for a place link\'s join, wherever it was left', () => {
+    const room = new Room(CITY_WITH_BASE);
+    for (const s of spots.filter((x) => x.place === 'macarthur' || x.place === 'ocean-drive')) {
+      room.sim.setVehicle({ ...room.sim.vehicles.get(s.id)!, x: s.x + 500, z: s.z - 500 });
+      expect(room.startAt(s.place), s.place).not.toBeNull();
+      const v = room.sim.vehicles.get(s.id)!;
+      expect(Math.hypot(v.x - s.x, v.z - s.z), s.place).toBeLessThan(2);
+    }
+  });
+
+  it('stays where it is while someone is beside it, even for a place link\'s join', () => {
+    const room = new Room(CITY_WITH_BASE);
+    const s = spots[0]!;
+    const a = room.addPlayer();
+    room.sim.setVehicle({ ...room.sim.vehicles.get(s.id)!, x: s.x + 500, z: s.z });
+    room.sim.setPlayer(a.id, { ...room.sim.players.get(a.id)!, x: s.x + 505, z: s.z });
+    room.startAt(s.place);
+    expect(room.sim.vehicles.get(s.id)!.x).toBeCloseTo(s.x + 500, 0);
+  });
+
   it('stands a car back on the surface once someone is near, when it was made before its ground existed', () => {
     const room = new Room(CITY_WITH_BASE);
     const s = spots[0]!;

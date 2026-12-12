@@ -156,6 +156,12 @@ export const PLACES: readonly PlaceSpec[] = [
   { id: 'breakwaiter', name: 'Miami: The Breakwaiter (Breakwater, 940 Ocean Drive)', ...mi(140, -578), look: mi(102, -585) },
   { id: 'brooklyner', name: 'Miami: The Brooklyner pool deck (Clevelander, 1020 Ocean Drive)', ...mi(145, -663), look: mi(100, -674) },
   { id: 'cardoza', name: 'Miami: The Cardoza (Cardozo, 1300 Ocean Drive)', ...mi(194, -1048), look: mi(182, -1051) },
+  // Miami's crossings (MI4, world/miami/crossings.ts; spots from assets/miami/crossings.json). Each starts on a low deck
+  // or the road on land at a span's foot, looking up to it: place-links.test keeps starts under 8 m.
+  { id: 'macarthur', name: 'Miami: MacArthur Causeway, at the foot of its west bridge looking up to the crest', ...mi(-4569, -1319), look: mi(-4946, -1356) },
+  { id: 'venetian', name: 'Miami: Venetian Causeway, its west bridge', ...mi(-5077, -1643), look: mi(-4100, -1700) },
+  { id: 'brickell-bridge', name: 'Miami: Brickell Avenue Bridge over the river, from its south end', ...mi(-5820, 701), look: mi(-5817, 564) },
+  { id: 'rickenbacker', name: 'Miami: Rickenbacker Causeway, at the foot of the William Powell Bridge', ...mi(-5869, 3178), look: mi(-5279, 3164) },
   // Out on the water.
   { id: 'shipwreck', name: 'Shipwreck dive (43 m down)', poi: 'shipwreck', sea: true },
   { id: 'whales', name: 'Humpback whales', x: HUMPBACK_ROUTE.x + HUMPBACK_ROUTE.rx + 15, z: HUMPBACK_ROUTE.z, look: HUMPBACK_ROUTE, sea: true },

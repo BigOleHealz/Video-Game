@@ -7,9 +7,10 @@ import { decodeBlockout } from './blockout';
 import { BlockoutColliders } from './blockout-physics';
 import { shippedHeroParts } from './hero-solids';
 import { COAST_PIECES } from './coast-data';
+import { COAST_LANDINGS } from './crossings-data';
 import { miamiToWorld } from './frame';
 import { MIAMI_TILE, tileKey } from './grid';
-import { provideMiamiCoast } from './lands';
+import { provideMiamiCoast } from './coast-provide';
 import { boxDistance2, MIAMI_PREDICT_REACH, MIAMI_TILE_SLACK, TileResidency, type TileBox } from './residency';
 
 /** Miami's outlined lands (its coast, once provided). */
@@ -17,7 +18,7 @@ const LANDS = CITY_WITH_BASE.lands.filter((l) => l.zone === 'miami' && l.outline
 
 beforeAll(async () => {
   await initPhysics();
-  provideMiamiCoast(COAST_PIECES);
+  provideMiamiCoast(COAST_PIECES, COAST_LANDINGS);
 });
 
 /** A tile's square as its box. */
